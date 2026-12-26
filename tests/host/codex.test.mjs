@@ -32,13 +32,14 @@ async function mount(t, settings = state) {
         return Response.json({ files: [] }, { headers: { "X-CPA-VERSION": "v8.1.36" } });
       }
       if (init.method === "POST") {
-        mock.calls.push({ url, auth: init.headers.get("Authorization"), body: JSON.parse(init.body) });
+        mock.calls.push({ url, auth: init.headers.get("Authorization"), session: init.headers.get("X-Session-Id"), body: JSON.parse(init.body) });
         return mock.reply(init);
       }
       const rows = [model, "another", "gpt-no-tier", "grok", "decisions"].map((slug) => ({
         slug, owned_by: slug === "grok" ? "xai" : "openai", supports_decisions: slug === "decisions",
         input_modalities: ["text", "image"], supported_reasoning_levels: ["high", "ultra"],
         service_tiers: slug === "gpt-no-tier" ? [] : mock.tiers,
+        ...mock.capabilities,
       }));
       return Response.json({ models: rows }, { headers: mock.version ? { "X-CPA-Version": mock.version } : {} });
     } });
@@ -167,6 +168,115 @@ test("replacing the credential clears saved endpoint and speed", async (t) => {
   for (const fn of host.listeners["credentials/reference-updated"]) fn("TEST_A");
   assert.equal((await view()).tier, "standard");
   assert.equal((await view()).backend, false);
+});
+
+const modeCatalog = {
+  supported_reasoning_levels: ["low", "high", "max", { effort: "persistent" }],
+  model_messages: { persistent_instructions: "catalog-only", persistent_turn_budget: { budget_seconds: 86400 } },
+  supports_reasoning_effort_updates: true,
+};
+const user = (text) => ({ role: "user", content: [{ type: "text", text }] });
+
+test("Persistent uses CPA SDK clock and replays tools without changing speed or session effort", async (t) => {
+  const { host, mock, refresh, view, save, stream, native } = await mount(t);
+  const sessionId = "s";
+  assert.equal((await save({ sessionId, persistent: true })).code, 400);
+  mock.capabilities = modeCatalog;
+  await refresh();
+  assert.equal((await view({ sessionId })).supportsPersistent, true);
+  assert.equal((await view({ sessionId })).persistent, false);
+  for (const patch of [{}, { sessionId: "../" }, { sessionId, scope: "old" }, { sessionId, tier: "priority" }]) {
+    assert.equal((await save({ persistent: true, ...patch })).code, 400);
+  }
+  assert.equal((await save({ sessionId, persistent: true })).body.codex.persistent, true);
+  assert.ok(!readFileSync(join(host.stateDir, "state.json"), "utf8").includes("persistent"));
+  for (const other of [{ sessionId: "child" }, { provider: "b-responses" }, { model: "another" }, { purpose: "title" }, { sessionId: undefined }]) {
+    assert.equal(stream(other), native);
+  }
+  const messages = [user("check")];
+  const opts = { system: "verbatim", messages, tools: [{ name: "clock", parameters: { type: "object" } }] };
+  mock.reply = () => sse({ type: "response.completed", response: { output: [
+    { type: "function_call", name: "clock", call_id: "call_x", arguments: "{}" },
+  ] } });
+  const first = await Array.fromAsync(stream(opts));
+  assert.equal(first.at(-1).reason.kind, "tool-calls");
+  assert.equal(mock.calls[0].url, "https://a.test/prefix/v1/responses");
+  assert.match(mock.calls[0].session, /^[a-f0-9]{64}$/);
+  assert.equal(mock.calls[0].body.service_tier, undefined);
+  messages.push({ role: "assistant", content: [{ type: "text", text: "checking" }, first.at(-2).block] },
+    { role: "tool", toolCallId: "call_x", content: [{ type: "text", text: "ok" }] }, user("also verify"));
+  mock.reply = () => sse(text, complete);
+  assert.equal((await save({ sessionId, tier: "priority" })).body.codex.persistent, true);
+  await Array.fromAsync(stream(opts));
+  assert.equal(mock.calls[1].session, mock.calls[0].session);
+  assert.equal(mock.calls[1].body.input[2].phase, "commentary");
+  assert.equal(mock.calls[1].body.input.at(-2).call_id, "call_x");
+  assert.equal(mock.calls[1].body.service_tier, "priority");
+  await save({ sessionId, backend: true });
+  const snapshot = stream(opts);
+  const command = host.commands.find((c) => c.name === "persistent");
+  const run = (rawInput) => command.handler({ agent: { id: sessionId, model: { current: () => selection } }, rawInput });
+  assert.match(run("status").text, /ON/);
+  assert.equal(run("unknown").kind, "error");
+  assert.match(run("off").text, /OFF/);
+  await Array.fromAsync(snapshot);
+  assert.equal(mock.calls[2].url, "https://a.test/prefix/backend-api/codex/responses");
+  for (const { body } of mock.calls) {
+    assert.deepEqual(body.reasoning, { experimental: { persistent: { deadline: "24h" } } });
+    assert.deepEqual(body.tools.map((tool) => tool.type), ["clock", "function"]);
+    assert.equal(body.input[0].content[0].text, "verbatim");
+    assert.ok(!JSON.stringify(body).includes("catalog-only"));
+    assert.equal(body.previous_response_id, undefined);
+  }
+  await Array.fromAsync(stream(opts));
+  assert.equal(mock.calls[3].body.reasoning.effort, "high");
+  assert.deepEqual(mock.calls[3].body.tools.map((tool) => tool.type), ["function"]);
+  assert.equal(mock.calls[3].session, null);
+  assert.match(run("").text, /ON/);
+  for (const fn of host.listeners["credentials/reference-updated"]) fn("TEST_A");
+  assert.equal((await view({ sessionId })).persistent, false);
+});
+
+test("a listed mode without the catalog budget cannot activate; loss of support clears it", async (t) => {
+  const { mock, view, save, refresh, stream, native } = await mount(t);
+  const patch = { sessionId: "s", persistent: true };
+  mock.capabilities = modeCatalog;
+  await refresh();
+  assert.equal((await save(patch)).code, 200);
+  mock.capabilities = { ...modeCatalog, model_messages: { persistent_instructions: "partial" } };
+  await refresh();
+  assert.equal(stream(), native);
+  assert.equal((await save(patch)).code, 400);
+  mock.capabilities = modeCatalog;
+  await refresh();
+  assert.equal((await view(patch)).persistent, false);
+});
+
+test("Pi-style effort updates preserve the first turn only for known histories from the same chat", async (t) => {
+  const { mock, refresh, save, stream } = await mount(t);
+  mock.capabilities = modeCatalog;
+  await refresh();
+  await save({ backend: true });
+  const messages = [user("one")];
+  async function turn(reasoningEffort) {
+    const chunks = await Array.fromAsync(stream({ messages, reasoningEffort }));
+    messages.push({ role: "assistant", source: { ...selection, replayState: chunks.at(-1).replayState }, content: [{ type: "text", text: "done" }] });
+    return mock.calls.at(-1).body;
+  }
+  await turn("low");
+  messages.push(user("two"));
+  const body = await turn("high");
+  assert.equal(body.reasoning.effort, "low");
+  assert.deepEqual(body.input[2], { type: "configuration_update", reasoning: { effort: "high" } });
+  assert.equal(body.input[3].content[0].text, "two");
+  messages.push(user("three"));
+  assert.equal((await turn("high")).input.filter((i) => i.type === "configuration_update").length, 1);
+  messages.push(user("four"));
+  await Array.fromAsync(stream({ messages, sessionId: "another", reasoningEffort: "max" }));
+  assert.equal(mock.calls.at(-1).body.reasoning.effort, "max");
+  assert.ok(!mock.calls.at(-1).body.input.some((i) => i.type === "configuration_update"));
+  delete messages[1].source.replayState;
+  assert.equal((await turn("high")).reasoning.effort, "high");
 });
 
 test("failed persistence leaves previous choice intact", () => {

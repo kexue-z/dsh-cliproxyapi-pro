@@ -6,6 +6,7 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ## Unreleased
 
+- Local build: CPA-native Persistent via ∞ or `/persistent`, without a goal loop or automatic resubmission. Added history-aware effort updates.
 - Local build: the Codex bolt opens a session reasoning slider, speed control and optional CPA Codex backend. Supports keyboard navigation, reduced motion and speed commands. Speed and endpoint persist per account and model; defaults remain Standard and the original endpoint.
 
 ## 1.15.0 — 2026-12-23

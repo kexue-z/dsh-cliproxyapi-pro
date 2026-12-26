@@ -318,20 +318,21 @@ describe("multi-account", () => {
       // No agent tool: nothing is added to model context.
       // The optional agent tool waits for the tools service but registers nothing while switched off.
       assert.equal(tools.length, 0);
-      // Generation is off: only account and speed commands exist.
-      assert.deepEqual(commands.map((c) => c.name).sort(), ["cpa-refresh", "cpa-status", "fast", "ultrafast"]);
+      // Generation is off: only account and Codex commands exist.
+      const baseCommands = ["cpa-refresh", "cpa-status", "fast", "persistent", "ultrafast"];
+      assert.deepEqual(commands.map((c) => c.name).sort(), baseCommands);
 
       // The master switch registers the generation commands, and removes them again.
       let sent = await post("/api/dsh-cliproxyapi/media/save", { enabled: true });
       assert.equal(sent.code, 200, JSON.stringify(sent.body));
       assert.equal(sent.body.media.settings.enabled, true);
-      assert.deepEqual(commands.map((c) => c.name).sort(), ["cpa-image", "cpa-refresh", "cpa-status", "cpa-video", "cpa-video-edit", "cpa-video-extend", "cpa-video-status", "fast", "ultrafast"]);
+      assert.deepEqual(commands.map((c) => c.name).sort(), ["cpa-image", "cpa-refresh", "cpa-status", "cpa-video", "cpa-video-edit", "cpa-video-extend", "cpa-video-status", "fast", "persistent", "ultrafast"]);
       assert.equal(commands.find((c) => c.name === "cpa-video").input.attachments, true);
       assert.equal(commands.find((c) => c.name === "cpa-image").input.attachments, true);
       sent = await post("/api/dsh-cliproxyapi/media/save", { enabled: false });
       assert.equal(sent.code, 200, JSON.stringify(sent.body));
       assert.equal(JSON.parse(readFileSync(join(stateDir, "media-settings.json"), "utf8")).enabled, false);
-      assert.deepEqual(commands.map((c) => c.name).sort(), ["cpa-refresh", "cpa-status", "fast", "ultrafast"]);
+      assert.deepEqual(commands.map((c) => c.name).sort(), baseCommands);
       sent = await post("/api/dsh-cliproxyapi/media/save", { enabled: "yes" });
       assert.equal(sent.code, 400);
 

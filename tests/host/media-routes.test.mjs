@@ -173,7 +173,7 @@ describe("media models", () => {
     });
     try {
       await off.call("POST", "/api/dsh-cliproxyapi/refresh", {});
-      assert.deepEqual(off.commands.map((c) => c.name).sort(), ["cpa-refresh", "cpa-status", "fast", "ultrafast"]);
+      assert.deepEqual(off.commands.map((c) => c.name).sort(), ["cpa-refresh", "cpa-status", "fast", "persistent", "ultrafast"]);
       assert.equal(off.tools.length, 0, "no agent tool while generation is off, even with its own switch on");
       let view = await off.call("GET", "/api/dsh-cliproxyapi/media/session?sessionId=s-1");
       assert.equal(view.code, 200, JSON.stringify(view.body));
@@ -196,7 +196,7 @@ describe("media models", () => {
       assert.ok(view.body.session.options.image.length > 0);
 
       await off.call("POST", "/api/dsh-cliproxyapi/media/save", { enabled: false });
-      assert.deepEqual(off.commands.map((c) => c.name).sort(), ["cpa-refresh", "cpa-status", "fast", "ultrafast"]);
+      assert.deepEqual(off.commands.map((c) => c.name).sort(), ["cpa-refresh", "cpa-status", "fast", "persistent", "ultrafast"]);
       assert.equal(off.tools.length, 0);
     } finally {
       off.dispose();
@@ -205,7 +205,7 @@ describe("media models", () => {
     // A fresh profile starts off; one that already used generation keeps it on.
     const fresh = mountPlugin({ state, fetchImpl: fakeServers(MEDIA_SERVERS), generation: false });
     try {
-      assert.deepEqual(fresh.commands.map((c) => c.name).sort(), ["cpa-refresh", "cpa-status", "fast", "ultrafast"]);
+      assert.deepEqual(fresh.commands.map((c) => c.name).sort(), ["cpa-refresh", "cpa-status", "fast", "persistent", "ultrafast"]);
       const status = await fresh.call("GET", "/api/dsh-cliproxyapi/media/status");
       assert.equal(status.body.media.settings.enabled, false);
     } finally {

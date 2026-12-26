@@ -74,7 +74,7 @@ All versions are listed under [Releases](https://github.com/TinyBOOOOM/dsh-clipr
 
 ## Getting started
 
-**Local build only**: on supported CPA Codex models, open the composer bolt to drag the session reasoning slider or change speed with the top-left bolt. The third tier requires both catalog and CPA build support. Expand **Endpoint** to opt into `/backend-api/codex/responses` on the same CPA. Faster tiers default off and may use more credits. Not included in upstream npm 1.15.0.
+**Local build only**: on supported CPA Codex models, open the composer bolt to drag the session reasoning slider or change speed with the top-left bolt. The third tier requires both catalog and CPA build support. On supported models, **∞** toggles Persistent for this chat, locking and restoring the reasoning slider. Expand **Endpoint** to opt into `/backend-api/codex/responses` on the same CPA. Faster tiers default off and may use more credits. Not included in upstream npm 1.15.0.
 
 1. **Open the settings panel**: **Settings** → the **CLIProxyAPI** page in the left navigation (accounts, models and protocols live there). The plugin's own updates are on sidebar **Plugins** → **CLIProxyAPI** (and, on DSH releases before `0.2.2-rc.3`, on **Settings** → **Built-in plugins** → the **CLIProxyAPI** tab); those places contain only update features.
 2. **Add an account**: click **+ Add Account**, enter an account name, the **Base URL** (e.g. `http://127.0.0.1:8317`, without `/v1`) and the **API Key** (leave it empty for a local CPA without authentication), then click **Connect**. A successful connection creates and enables the account; on failure the reason is shown so you can fix it, or choose **Add Anyway (Disabled)**.

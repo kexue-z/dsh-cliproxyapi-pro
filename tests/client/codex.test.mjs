@@ -141,6 +141,49 @@ test("provider default omits the effort field; late rejection cannot update an u
   assert.equal(h.afterUnmountWrites, 0);
 });
 
+test("Persistent click and hold are session-only, cancel cleanly and restore the previous slider", async () => {
+  const writes = [];
+  const initial = { ...data, supportsPersistent: true, persistent: false };
+  const h = clientHarness({ update: initial, loading: true, fetch: async (_, init) => {
+    const change = init.body ? JSON.parse(init.body) : {};
+    if (init.body) writes.push(change);
+    return Response.json({ ok: true, codex: { ...initial, ...change } });
+  } });
+  const efforts = ["low", "high"].map((id) => ({ id, name: id }));
+  const store = { getSnapshot: () => ({ current: { ...selection, reasoningEffort: "high" },
+    groups: [{ id: selection.provider, models: [{ id: selection.model, reasoning: { efforts, defaultEffort: "low" } }] }] }) };
+  const render = () => h.rerender("CodexControl", { ...selection, store, sessionId: "chat-1", t: (key) => h.zh[key], resolvePicker: () => null });
+  const infinity = () => nodes(render(), (n) => n.props?.className === "dcpa-infinity")[0].props;
+  const slider = () => nodes(render(), (n) => n.props?.role === "slider")[0]?.props;
+  render();
+  h.flushEffects();
+  await flushClient();
+  const event = { pointerId: 1, clientX: 322, clientY: 20, button: 0, currentTarget: { focus() {}, setPointerCapture() {},
+    getBoundingClientRect: () => ({ left: 0, width: 300, right: 300, top: 0, bottom: 42 }) } };
+  const hold = () => {
+    slider().onPointerDown({ ...event, clientX: 280 });
+    slider().onPointerMove(event);
+    assert.match(content(render()), /继续按住/);
+  };
+  hold();
+  slider().onPointerUp(event);
+  assert.equal(writes.length, 0);
+  hold();
+  slider().onPointerCancel(event);
+  assert.equal(h.timers.size, 0);
+  hold();
+  [...h.timers.values()].find((timer) => timer.ms === 650).fn();
+  assert.match(content(render()), /松开启用/);
+  await slider().onPointerUp(event);
+  assert.deepEqual(writes, [{ ...selection, sessionId: "chat-1", scope: "current", persistent: true }]);
+  assert.equal(infinity()["aria-checked"], true);
+  assert.equal(slider(), undefined);
+  await infinity().onClick();
+  assert.equal(slider()["aria-valuetext"], "高");
+  assert.equal(writes.at(-1).persistent, false);
+  h.unmount();
+});
+
 test("no controls on unrelated providers and no updates after unmount", async () => {
   const h = clientHarness({ loading: false });
   assert.equal(h.rerender("CodexBadge", { directory: { getSnapshot: () => ({ current: { provider: "other", model: "alias" } }) } }), null);

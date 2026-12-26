@@ -59,6 +59,22 @@
 .dcpa-codex-route[aria-checked="true"] span { justify-content: flex-end; background: var(--dsw-alias-state-success-primary); }
 .dcpa-codex :focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: -2px; }
 
+.dcpa-track { display: flex; align-items: center; gap: 7px; }
+.dcpa-track > .dcpa-effort { flex: 1; min-width: 0; }
+.dcpa-infinity { flex: none; margin: 7px 0 0 auto; display: grid; place-items: center; height: 30px; width: 30px; padding: 0; cursor: pointer; border-radius: 50%; background: white; color: #525866; border: 1px solid #0001; box-shadow: 0 1px 5px #0002; }
+@media (max-width: 480px) {
+  .dcpa-codex .dcpa-mode-name { display: none; }
+  .dcpa-infinity-label { font-size: 18px; }
+}
+.dcpa-infinity:hover, .dcpa-infinity[aria-checked="true"], .dcpa-track[data-hold]:not([data-hold=""]) .dcpa-infinity { color: #672ac7; box-shadow: 0 0 0 2px #9c67ef85, 0 0 14px #a151fc77; }
+.dcpa-track[data-hold="ready"] .dcpa-infinity { background: #793ae4; color: white; }
+.dcpa-codex-pop:has(.dcpa-track[data-persistent="true"]) .dcpa-effort-caption strong, .dcpa-infinity-label { color: color-mix(in srgb, #a064ff 62%, var(--dsw-alias-label-primary)); }
+.dcpa-track .dcpa-orbit { --glow: 1; --at: 100%; margin-right: -24px; cursor: default; }
+.dcpa-orbit .dcpa-effort-fill::before { background-image: radial-gradient(ellipse at 25% 90%, #b691fc 0%, transparent 38%), linear-gradient(115deg, #260d56, #7746b4 40%, #2e125c 65%, #a067dd); }
+.dcpa-track[data-persistent="true"] .dcpa-infinity { position: relative; }
+.dcpa-track[data-hold]:not([data-hold=""]) .dcpa-effort-line b { left: calc(100% + 27px); }
+.dcpa-track[data-hold]:not([data-hold=""]) .dcpa-effort-fill { width: calc(100% + 52px); }
+.dcpa-track[data-hold]:not([data-hold=""]) .dcpa-infinity { position: relative; }
 /* One rail with a continuous preview and a discrete, model-owned scale. */
 .dcpa-effort { position: relative; margin: 7px 0 0; padding: 9px 14px; border-radius: 24px; cursor: grab; touch-action: none; user-select: none; }
 .dcpa-effort[data-drag="true"] { cursor: grabbing; }
