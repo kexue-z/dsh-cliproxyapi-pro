@@ -6,7 +6,7 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ## Unreleased
 
-- Local build: Codex lightning control, speed commands and optional CPA Codex backend, saved per account and model. The original endpoint and Standard remain the defaults.
+- Local build: the Codex bolt opens a session reasoning slider, speed control and optional CPA Codex backend. Supports keyboard navigation, reduced motion and speed commands. Speed and endpoint persist per account and model; defaults remain Standard and the original endpoint.
 
 ## 1.15.0 — 2026-12-23
 

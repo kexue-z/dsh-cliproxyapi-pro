@@ -192,7 +192,15 @@
           badgeEntry("conversation.hero.options", `${NS}:quota-hero`, "hero");
           for (const [name, placement] of [["conversation.input.right", "composer"], ["conversation.hero.options", "hero"]]) {
             scope.slots.inject(name, () => registerListEntry(scope.slots, {
-              name, id: `${NS}:codex-${placement}`, order: 9995, locale: NS, label: () => t("codexSpeed"), inject: injectDirectory,
+              name, id: `${NS}:codex-${placement}`, order: 9995, locale: NS, label: () => t("codexSpeed"),
+              inject: (sessionId) => ({
+                ...injectDirectory(sessionId),
+                resolvePicker: () => {
+                  const address = scope.sessions?.subagentAddress?.(sessionId);
+                  if (address !== undefined && address.mode !== "continuable") return null;
+                  return models.directoryFor(sessionId);
+                },
+              }),
             }, (props) => h(CodexBadge, { ...props, placement, t })));
           }
         });

@@ -1,15 +1,121 @@
 // @client-source Codex speed and endpoint for the exact selected route and model.
     const codexPresence = createBadgePresence();
-    function CodexBadge({ t, placement, sessionId, directory = null, resolveDirectory }) {
+    function CodexBadge({ t, placement, sessionId, directory = null, resolveDirectory, resolvePicker }) {
       const hidden = useBadgePlacement(placement, sessionId, codexPresence);
       const store = useDirectory(directory, hidden ? null : resolveDirectory);
       const current = useSelection(hidden ? null : store);
       if (!current?.provider.endsWith("-responses")) return null;
       const { provider, model } = current;
-      return h(CodexControl, { key: JSON.stringify([provider, model]), t, provider, model });
+      return h(CodexControl, { key: JSON.stringify([sessionId, provider, model]), t, provider, model, store, resolvePicker });
     }
 
-    function CodexControl({ t, provider, model }) {
+    // Use the session's actual catalog and selection, not a second provider preference.
+    function effortState(store, provider, model, t) {
+      const state = store?.getSnapshot?.();
+      const current = state?.current;
+      if (!current || current.provider !== provider || current.model !== model || state.routable === false) return null;
+      const entry = state.groups?.find((g) => g.id === provider)?.models?.find((m) => m.id === model);
+      const reasoning = entry?.reasoning;
+      if (!reasoning?.efforts?.length) return null;
+      const levels = reasoning.efforts.slice();
+      if (reasoning.defaultEffort === undefined) levels.unshift({ id: undefined, name: t("codexDefault") });
+      const selected = current.reasoningEffort ?? reasoning.defaultEffort;
+      const index = levels.findIndex((item) => item.id === selected);
+      const reset = levels.findIndex((item) => item.id === reasoning.defaultEffort);
+      return { levels, index, reset, pending: Boolean(state.pending), selected };
+    }
+
+    // Pointer motion is a local preview. Only a release (or one keyboard step)
+    // submits a complete selection to the same controller used by /model.
+    function useCodexEffort({ store, resolvePicker, provider, model, t, open, scope }) {
+      const [preview, setPreview] = useState(null);
+      const [target, setTarget] = useState(null);
+      const [error, setError] = useState(false);
+      const drag = useRef(null), alive = useRef(false), writing = useRef(false);
+      useEffect(() => {
+        alive.current = true;
+        return () => { alive.current = false; };
+      }, []);
+      const info = effortState(store, provider, model, t);
+      const levels = info?.levels ?? [];
+      const last = levels.length - 1;
+      const signature = JSON.stringify([scope, info?.selected, info?.pending, levels.map((item) => item.id)]);
+      useEffect(() => {
+        drag.current = null;
+        setPreview(null);
+      }, [open, signature]);
+      const locked = !resolvePicker || target !== null || info?.pending || last < 1;
+      // Keep the knob at the submitted level during the host round trip, then
+      // return to the projected value (including on rejection).
+      const position = preview ?? (target !== null && levels[target.index]?.id === target.id ? target.index : info?.index ?? -1);
+      const index = Math.round(position);
+      const level = levels[index];
+      const label = REASONING_LEVELS.includes(level?.id) ? t(`codexLevel_${level.id}`) : level?.name ?? info?.selected ?? t("codexUnavailable");
+      const commit = async (next) => {
+        if (locked || writing.current || next === info.index || !levels[next]) return;
+        const fresh = effortState(store, provider, model, t);
+        if (!fresh || fresh.pending || fresh.selected !== info.selected || !fresh.levels[next] || fresh.levels[next].id !== levels[next].id) return;
+        writing.current = true;
+        setTarget({ index: next, id: levels[next].id });
+        setError(false);
+        try {
+          const picker = resolvePicker();
+          if (picker?.store !== store) throw new Error();
+          const id = levels[next].id;
+          const result = await picker.select({ provider, model, ...(id === undefined ? {} : { reasoningEffort: id }) });
+          if (!result?.ok) throw new Error();
+        } catch {
+          if (alive.current) setError(true);
+        } finally {
+          writing.current = false;
+          if (alive.current) setTarget(null);
+        }
+      };
+      const at = (event) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        return last * Math.max(0, Math.min(1, (event.clientX - box.left - 14) / Math.max(1, box.width - 28)));
+      };
+      const owns = (e) => drag.current && drag.current.id === e.pointerId && drag.current.signature === signature;
+      const cancel = (e) => {
+        if (!owns(e)) return;
+        drag.current = null;
+        setPreview(null);
+      };
+      const keys = { ArrowRight: index + 1, ArrowUp: index + 1, ArrowLeft: index - 1, ArrowDown: index - 1, Home: 0, End: last };
+      const fraction = last > 0 ? Math.max(0, position / last) : 0;
+      const rail = last > 0 && info.index >= 0 ? h("div", {
+        className: "dcpa-effort", role: "slider", tabIndex: 0, "aria-disabled": locked, "aria-busy": target !== null,
+        "aria-label": t("codexEffort"), "aria-valuemin": 0, "aria-valuemax": last, "aria-valuenow": index, "aria-valuetext": label,
+        "data-drag": preview !== null, "data-max": index === last,
+        style: { "--at": `${fraction * 100}%`, "--glow": Math.max(0, fraction * 2 - 1) },
+        onPointerDown(e) {
+          if (locked || drag.current || e.button !== 0 || e.isPrimary === false) return;
+          e.currentTarget.focus();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = { id: e.pointerId, signature };
+          setPreview(at(e));
+        },
+        onPointerMove(e) { if (owns(e)) setPreview(at(e)); },
+        onPointerUp(e) {
+          if (!owns(e)) return;
+          cancel(e);
+          return commit(Math.round(at(e)));
+        },
+        onPointerCancel: cancel, onLostPointerCapture: cancel,
+        onKeyDown(e) {
+          if (!Object.hasOwn(keys, e.key) || drag.current) return;
+          e.preventDefault();
+          e.stopPropagation();
+          return commit(keys[e.key]);
+        },
+      }, h("div", { className: "dcpa-effort-line", "aria-hidden": true },
+        h("div", { className: "dcpa-effort-fill" }, h("i"), h("i")),
+        levels.map((item, i) => h("span", { key: i, style: { left: `${100 * i / last}%` } })),
+        h("b"))) : null;
+      return { label, rail, error, reset: () => commit(info?.reset), canReset: !locked && info.reset >= 0 && info.index !== info.reset };
+    }
+
+    function CodexControl({ t, provider, model, store, resolvePicker }) {
       const [data, setData] = useState(null);
       const [open, setOpen] = useState(false);
       const [busy, setBusy] = useState(false);
@@ -61,30 +167,48 @@
           request.current = null;
         };
       }, [load]);
+      const effort = useCodexEffort({ store, resolvePicker, provider, model, t, open, scope: data?.scope });
+      const [chooseSpeed, setChooseSpeed] = useState(false);
       if (!data) return null;
       const save = (change) => load({ scope: data.scope, ...change });
       const labels = { standard: t("codexStandard"), priority: t("codexFast"), ultrafast: t("codexUltra") };
       const active = data.tier !== "standard";
-      const direct = data.tiers.length === 1 && data.tiers[0] === "priority";
       const title = `${t("codexSpeed")} · ${labels[data.tier]} · ${data.displayName} · ${model}\n${t("codexScope")} ${t("codexCost")}`;
-      const toggle = () => { if (!open) void load(); setOpen(!open); };
-      const menu = { "aria-expanded": open, "aria-haspopup": "dialog", onClick: toggle };
+      const toggle = () => {
+        if (!open) {
+          void load();
+          setChooseSpeed(false);
+          try { Promise.resolve(resolvePicker?.()?.load?.()).catch(() => {}); } catch { /* Session was detached. */ }
+        }
+        setOpen(!open);
+      };
+      const bolt = h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: active ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinejoin: "round", "aria-hidden": true },
+        h("path", { d: "M13.5 2 4 13h7l-.5 9L20 10h-7z" }));
+      const multiple = data.tiers.length > 1;
       return h("div", { className: "dcpa-q-wrap dcpa-codex", ref: wrap },
-        h("button", { type: "button", ref: button, className: "dcpa-q-badge", title, "aria-label": title, disabled: busy,
-          "data-active": active, ...(direct ? { role: "switch", "aria-checked": active, onClick: () => save({ tier: active ? "standard" : "priority" }) } : menu) },
-          h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: active ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinejoin: "round", "aria-hidden": true },
-            h("path", { d: "M13.5 2 4 13h7l-.5 9L20 10h-7z" })),
-          active ? labels[data.tier] : null),
-        direct ? h("button", { type: "button", className: "dcpa-q-badge dcpa-codex-more", "aria-label": t("codexSpeed"), ...menu },
-          h("svg", { width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": true }, h("path", { d: "M2 4l4 4 4-4", stroke: "currentColor", fill: "none", strokeWidth: 1.5 }))) : null,
+        h("button", { type: "button", ref: button, className: "dcpa-q-badge", title, "aria-label": title,
+          "data-active": active, "aria-expanded": open, "aria-haspopup": "dialog", onClick: toggle }, bolt, active ? labels[data.tier] : null),
         open ? h("div", { className: "dcpa-q-pop dcpa-codex-pop", ref: pop, style, role: "dialog", "aria-label": t("codexSpeed") },
-          h("div", { className: "dcpa-q-pop-head" }, h("strong", null, t("codexSpeed")),
-            h("div", { className: "dcpa-q-pop-sub" }, `${data.displayName} · ${model}`)),
-          ["standard", ...data.tiers].map((tier) => h("button", { type: "button", className: "dcpa-q-badge", key: tier, disabled: busy,
-            "aria-pressed": tier === data.tier, onClick: () => save({ tier }) }, labels[tier], tier === data.tier ? h("span", { "aria-hidden": true }, "✓") : null)),
-          h("div", { className: "dcpa-q-pop-head dcpa-q-pop-sub" }, t("codexCost")),
-          h("button", { type: "button", className: "dcpa-q-badge dcpa-codex-route", role: "switch", "aria-checked": data.backend,
-            disabled: busy, onClick: () => save({ backend: !data.backend }) }, t("codexBackend"), h("span", { "aria-hidden": true })),
-          h("div", { className: "dcpa-q-pop-head dcpa-q-pop-sub" }, h("code", null, data.backend ? "/backend-api/codex/responses" : "/v1/responses"), h("div", null, t("codexScope"))),
-          failed ? h("p", { className: "dcpa-q-pop-text", "data-tone": "error", role: "alert" }, t("codexFailed")) : null) : null);
+          h("div", { className: "dcpa-codex-head" },
+            h("button", { type: "button", className: "dcpa-q-badge dcpa-speed", "data-active": active, disabled: busy || !data.tiers.length,
+              title: t("codexCost"), "aria-label": `${t("codexTier")} · ${labels[data.tier]}`,
+              ...(multiple ? { "aria-expanded": chooseSpeed, onClick: () => setChooseSpeed(!chooseSpeed) }
+                : { role: "switch", "aria-checked": active, onClick: () => save({ tier: active ? "standard" : data.tiers[0] }) }) }, bolt, labels[data.tier]),
+            h("div", { className: "dcpa-effort-caption" }, h("strong", null, effort.label),
+              h("div", { className: "dcpa-q-pop-sub", title: `${data.displayName} · ${model}` }, model)),
+            h("button", { type: "button", className: "dcpa-q-badge dcpa-reset", title: t("codexReset"), "aria-label": t("codexReset"),
+              disabled: !effort.canReset, onClick: effort.reset },
+              h("svg", { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", "aria-hidden": true },
+                h("path", { d: "M3 4v6h6M3 10a9 9 0 1 1 1.8 8" })))),
+          multiple && chooseSpeed ? h("div", { className: "dcpa-tiers" }, ["standard", ...data.tiers].map((tier) =>
+            h("button", { type: "button", className: "dcpa-q-badge", key: tier, disabled: busy, "aria-pressed": tier === data.tier,
+              onClick: () => save({ tier }) }, labels[tier]))) : null,
+          effort.rail,
+          h("div", { className: "dcpa-q-pop-sub dcpa-cost" }, t("codexCost")),
+          h("details", { className: "dcpa-codex-settings" },
+            h("summary", null, t("codexRoute"), h("code", null, data.backend ? "/backend-api/codex/responses" : "/v1/responses")),
+            h("button", { type: "button", className: "dcpa-q-badge dcpa-codex-route", role: "switch", "aria-checked": data.backend,
+              disabled: busy, onClick: () => save({ backend: !data.backend }) }, t("codexBackend"), h("span", { "aria-hidden": true })),
+            h("div", { className: "dcpa-q-pop-sub" }, `${data.displayName} · ${t("codexScope")}`)),
+          failed || effort.error ? h("p", { className: "dcpa-q-pop-text", "data-tone": "error", role: "alert" }, t("codexFailed")) : null) : null);
     }
