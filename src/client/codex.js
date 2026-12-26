@@ -1,12 +1,18 @@
 // @client-source Codex speed and endpoint for the exact selected route and model.
     const codexPresence = createBadgePresence();
-    function CodexBadge({ t, placement, sessionId, directory = null, resolveDirectory, resolvePicker }) {
+    function CodexBadge({ t, placement, sessionId, directory = null, resolveDirectory, resolvePicker, quotaStore = sharedQuota }) {
       const hidden = useBadgePlacement(placement, sessionId, codexPresence);
       const store = useDirectory(directory, hidden ? null : resolveDirectory);
       const current = useSelection(hidden ? null : store);
-      if (!current?.provider.endsWith("-responses")) return null;
+      // The shared status already lists synchronized models even without a
+      // management key. A route suffix or a matching model name is not enough.
+      const status = useQuota(current ? quotaStore : null);
+      if (!current) return null;
       const { provider, model } = current;
-      return h(CodexControl, { key: JSON.stringify([sessionId, provider, model]), t, sessionId, provider, model, store, resolvePicker });
+      const managed = status.data?.accounts?.some((a) => a.enabled && a.routes?.includes(provider) &&
+        a.pickerModels?.some((m) => m.route === provider && m.id === model));
+      if (!managed && !provider.endsWith("-responses")) return null;
+      return h(CodexControl, { key: JSON.stringify([sessionId, provider, model]), t, sessionId, provider, model, store, resolvePicker, managed });
     }
 
     // Use the session's actual catalog and selection, not a second provider preference.
@@ -17,7 +23,7 @@
       const entry = state.groups?.find((g) => g.id === provider)?.models?.find((m) => m.id === model);
       const reasoning = entry?.reasoning;
       if (!reasoning?.efforts?.length) return null;
-      const levels = reasoning.efforts.slice();
+      const levels = reasoning.efforts.filter((item) => item.id !== "persistent");
       if (reasoning.defaultEffort === undefined) levels.unshift({ id: undefined, name: t("codexDefault") });
       const selected = current.reasoningEffort ?? reasoning.defaultEffort;
       const index = levels.findIndex((item) => item.id === selected);
@@ -51,8 +57,17 @@
         };
       }, [open, signature]);
       const locked = persistent || busy || !resolvePicker || target !== null || info?.pending || last < 1;
-      // Keep the knob at the submitted level during the host round trip, then
-      // return to the projected value (including on rejection).
+      // DSH may acknowledge select() before the session projection arrives.
+      // Keep the submitted value until the directory changes, never indefinitely.
+      useEffect(() => {
+        if (!target?.acknowledged) return;
+        if (!info || info.selected !== target.previous || levels[target.index]?.id !== target.id) {
+          setTarget(null);
+          return;
+        }
+        const timer = setTimeout(() => { setTarget(null); setError(true); }, 2500);
+        return () => clearTimeout(timer);
+      }, [target, signature]);
       const position = preview ?? (target !== null && levels[target.index]?.id === target.id ? target.index : info?.index ?? -1);
       const index = Math.round(position);
       const level = levels[index];
@@ -70,11 +85,15 @@
           const id = levels[next].id;
           const result = await picker.select({ provider, model, ...(id === undefined ? {} : { reasoningEffort: id }) });
           if (!result?.ok) throw new Error();
+          if (alive.current) {
+            const current = effortState(store, provider, model, t);
+            setTarget(current && current.selected === info.selected
+              ? { index: next, id, previous: info.selected, acknowledged: true } : null);
+          }
         } catch {
-          if (alive.current) setError(true);
+          if (alive.current) { setError(true); setTarget(null); }
         } finally {
           writing.current = false;
-          if (alive.current) setTarget(null);
         }
       };
       const at = (event) => {
@@ -84,8 +103,10 @@
       const owns = (e) => drag.current && drag.current.id === e.pointerId && drag.current.signature === signature;
       const overInfinity = (e) => {
         if (!data?.supportsPersistent) return false;
-        const box = e.currentTarget.getBoundingClientRect();
-        return e.clientX >= box.right + 3 && e.clientX <= box.right + 46 && e.clientY >= box.top && e.clientY <= box.bottom;
+        // Capture already belongs to this rail. Extend the ∞ zone past the
+        // panel in both axes; pull back onto the rail to disarm it.
+        const edge = e.currentTarget.getBoundingClientRect().right;
+        return e.clientX >= edge + (drag.current?.timer === undefined ? 3 : -4);
       };
       const cancel = (e) => {
         if (!owns(e)) return;
@@ -129,8 +150,9 @@
         onPointerUp(e) {
           if (!owns(e)) return;
           const ready = drag.current.ready;
+          const infinity = overInfinity(e);
           cancel(e);
-          if (overInfinity(e)) return ready && !locked ? save({ persistent: true }) : undefined;
+          if (infinity) return ready && !locked ? save({ persistent: true }) : undefined;
           return commit(Math.round(at(e)));
         },
         onPointerCancel: cancel, onLostPointerCapture: cancel,
@@ -148,7 +170,8 @@
         reset: () => commit(info?.reset), canReset: !locked && info.reset >= 0 && info.index !== info.reset };
     }
 
-    function CodexControl({ t, sessionId, provider, model, store, resolvePicker }) {
+    function CodexControl({ t, sessionId, provider, model, store, resolvePicker, managed }) {
+      const responses = provider.endsWith("-responses");
       const [data, setData] = useState(null);
       const [open, setOpen] = useState(false);
       const [busy, setBusy] = useState(false);
@@ -173,8 +196,7 @@
           const result = await response.json();
           if (controller.signal.aborted) return;
           if (!response.ok || !result.ok) throw new Error();
-          setData(result.codex);
-          if (!result.codex) setOpen(false);
+          setData(result.codex ?? { effortOnly: true });
           if (patch) setFailed(false);
         } catch {
           if (controller.signal.aborted) return;
@@ -188,6 +210,7 @@
         }
       }, [provider, model, sessionId]);
       useEffect(() => {
+        if (!responses) return;
         void load();
         // Commands and other tabs can change the same account/model preference.
         const timer = setInterval(() => { if (typeof document === "undefined" || !document.hidden) void load(); }, 3000);
@@ -199,19 +222,21 @@
           request.current?.abort();
           request.current = null;
         };
-      }, [load]);
+      }, [load, responses]);
       const save = (change) => load({ scope: data.scope, ...change });
       const effort = useCodexEffort({ store, resolvePicker, provider, model, t, open, data, busy, save });
       const [chooseSpeed, setChooseSpeed] = useState(false);
-      if (!data) return null;
-      const persistent = data.persistent === true;
+      const ordinary = !responses || data?.effortOnly === true;
+      if (responses && !data) return null;
+      if (ordinary && (!managed || !effort.rail)) return null;
+      const persistent = !ordinary && data.persistent === true;
       const holdHint = effort.hold === "ready" ? t("codexRelease") : t("codexHold");
       const labels = { standard: t("codexStandard"), priority: t("codexFast"), ultrafast: t("codexUltra") };
-      const active = data.tier !== "standard";
-      const title = `${t("codexSpeed")} · ${labels[data.tier]} · ${effort.label} · ${data.displayName} · ${model}\n${t("codexScope")} ${t("codexCost")}`;
+      const active = !ordinary && data.tier !== "standard";
+      const title = ordinary ? `${t("codexEffort")} · ${effort.label} · ${model}` : `${t("codexSpeed")} · ${labels[data.tier]} · ${effort.label} · ${data.displayName} · ${model}\n${t("codexScope")} ${t("codexCost")}`;
       const toggle = () => {
         if (!open) {
-          void load();
+          if (responses) void load();
           setChooseSpeed(false);
           try { Promise.resolve(resolvePicker?.()?.load?.()).catch(() => {}); } catch { /* Session was detached. */ }
         }
@@ -219,20 +244,22 @@
       };
       const bolt = h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: active ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinejoin: "round", "aria-hidden": true },
         h("path", { d: "M13.5 2 4 13h7l-.5 9L20 10h-7z" }));
-      const multiple = data.tiers.length > 1;
+      const multiple = !ordinary && data.tiers.length > 1;
       return h("div", { className: "dcpa-q-wrap dcpa-codex", ref: wrap },
         h("button", { type: "button", ref: button, className: "dcpa-q-badge", title, "aria-label": title,
-          "data-active": active, "aria-expanded": open, "aria-haspopup": "dialog", onClick: toggle }, bolt,
+          "data-active": active, "aria-expanded": open, "aria-haspopup": "dialog", onClick: toggle }, ordinary
+            ? h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", "aria-hidden": true },
+              h("path", { d: "M3 7h5m5 0h8M3 17h9m5 0h4" }), h("circle", { cx: 10.5, cy: 7, r: 2.5 }), h("circle", { cx: 14.5, cy: 17, r: 2.5 })) : bolt,
           active ? h("span", { className: "dcpa-mode-name" }, labels[data.tier]) : null,
           persistent ? h("span", { className: "dcpa-infinity-label" }, "∞", h("span", { className: "dcpa-mode-name" }, " ", t("codexPersistent"))) : null),
-        open ? h("div", { className: "dcpa-q-pop dcpa-codex-pop", ref: pop, style, role: "dialog", "aria-label": t("codexSpeed") },
+        open ? h("div", { className: "dcpa-q-pop dcpa-codex-pop", ref: pop, style, role: "dialog", "aria-label": t(ordinary ? "codexEffort" : "codexSpeed") },
           h("div", { className: "dcpa-codex-head" },
-            h("button", { type: "button", className: "dcpa-q-badge dcpa-speed", "data-active": active, disabled: busy || !data.tiers.length,
+            ordinary ? h("span", { className: "dcpa-q-pop-sub" }, t("codexEffort")) : h("button", { type: "button", className: "dcpa-q-badge dcpa-speed", "data-active": active, disabled: busy || !data.tiers.length,
               title: t("codexCost"), "aria-label": `${t("codexTier")} · ${labels[data.tier]}`,
               ...(multiple ? { "aria-expanded": chooseSpeed, onClick: () => setChooseSpeed(!chooseSpeed) }
                 : { role: "switch", "aria-checked": active, onClick: () => save({ tier: active ? "standard" : data.tiers[0] }) }) }, bolt, labels[data.tier]),
             h("div", { className: "dcpa-effort-caption" }, h("strong", null, effort.label),
-              h("div", { className: "dcpa-q-pop-sub", title: `${data.displayName} · ${model}`, "aria-live": "polite" }, effort.hold ? holdHint : model)),
+              h("div", { className: "dcpa-q-pop-sub", title: ordinary ? model : `${data.displayName} · ${model}`, "aria-live": "polite" }, effort.hold ? holdHint : model)),
             h("button", { type: "button", className: "dcpa-q-badge dcpa-reset", title: t("codexReset"), "aria-label": t("codexReset"),
               disabled: !effort.canReset, onClick: effort.reset },
               h("svg", { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", "aria-hidden": true },
@@ -243,13 +270,13 @@
           h("div", { className: "dcpa-track", "data-persistent": persistent, "data-hold": effort.hold },
             persistent ? h("div", { className: "dcpa-effort dcpa-orbit", "aria-hidden": true },
               h("div", { className: "dcpa-effort-line" }, h("div", { className: "dcpa-effort-fill" }, h("i"), h("i")))) : effort.rail,
-            data.supportsPersistent ? h("button", { type: "button", className: "dcpa-infinity", role: "switch", "aria-checked": persistent,
+            !ordinary && data.supportsPersistent ? h("button", { type: "button", className: "dcpa-infinity", role: "switch", "aria-checked": persistent,
               "aria-label": t("codexPersistent"), title: t("codexPersistentHint"), disabled: busy || effort.selecting,
               onClick: () => save({ persistent: !persistent }) },
               h("svg", { width: 20, height: 18, viewBox: "0 0 24 18", fill: "none", stroke: "currentColor", strokeWidth: 1.9, "aria-hidden": true },
                 h("path", { d: "M12 9C9 5 8 4 6 4a5 5 0 0 0 0 10c4 0 8-10 12-10a5 5 0 0 1 0 10c-2 0-3-1-6-5Z" }))) : null),
-          h("div", { className: "dcpa-q-pop-sub dcpa-cost" }, t(persistent || effort.hold ? "codexPersistentHint" : "codexCost")),
-          h("details", { className: "dcpa-codex-settings" },
+          !ordinary && h("div", { className: "dcpa-q-pop-sub dcpa-cost" }, t(persistent || effort.hold ? "codexPersistentHint" : "codexCost")),
+          !ordinary && h("details", { className: "dcpa-codex-settings" },
             h("summary", null, t("codexRoute"), h("code", null, data.backend ? "/backend-api/codex/responses" : "/v1/responses")),
             h("button", { type: "button", className: "dcpa-q-badge dcpa-codex-route", role: "switch", "aria-checked": data.backend,
               disabled: busy, onClick: () => save({ backend: !data.backend }) }, t("codexBackend"), h("span", { "aria-hidden": true })),

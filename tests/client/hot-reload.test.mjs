@@ -28,7 +28,14 @@ describe("hot reload", () => {
           inject: (name, fn) => { const off = registry.inject(name, fn); if (typeof off === "function") disposers.push(off); },
           register: registry.register,
         },
-        inject(_names, fn) { fn({ slots: ctx.slots, modelDirectories: { directoryFor: () => ({ store: null }) } }); },
+        inject(names, fn) {
+          const directory = { store: {}, select: () => true };
+          fn({ slots: ctx.slots, modelDirectories: { directoryFor: () => directory },
+            get sessions() {
+              if (!names.includes("sessions")) throw new Error('cannot get property "sessions" without inject');
+              return { subagentAddress: (id) => id === "child" ? { mode: "readonly" } : undefined };
+            } });
+        },
       };
       h.apply(ctx);
       return () => { for (const off of disposers.splice(0).reverse()) off(); };
@@ -45,6 +52,12 @@ describe("hot reload", () => {
     const badge = [...live.values()].find((e) => e.meta.id === "dsh-cliproxyapi-pro:quota");
     assert.equal(badge.meta.id, "dsh-cliproxyapi-pro:quota", "the id stays stable");
     assert.equal(badge.meta.priority, 1, "the reloaded entry shadows one priority lower");
+    for (const placement of ["composer", "hero"]) {
+      const { inject } = [...live.values()].find((e) => e.meta.id === `dsh-cliproxyapi-pro:codex-${placement}`).meta;
+      const main = inject("main");
+      assert.equal(main.resolvePicker().store, main.resolveDirectory());
+      assert.equal(inject("child").resolvePicker(), null);
+    }
     disposeNew();
     assert.equal(live.size, 0);
   });

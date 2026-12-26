@@ -67,7 +67,7 @@
   .dcpa-infinity-label { font-size: 18px; }
 }
 .dcpa-infinity:hover, .dcpa-infinity[aria-checked="true"], .dcpa-track[data-hold]:not([data-hold=""]) .dcpa-infinity { color: #672ac7; box-shadow: 0 0 0 2px #9c67ef85, 0 0 14px #a151fc77; }
-.dcpa-track[data-hold="ready"] .dcpa-infinity { background: #793ae4; color: white; }
+.dcpa-codex .dcpa-track[data-hold="ready"] .dcpa-infinity { background: #793ae4; color: white; }
 .dcpa-codex-pop:has(.dcpa-track[data-persistent="true"]) .dcpa-effort-caption strong, .dcpa-infinity-label { color: color-mix(in srgb, #a064ff 62%, var(--dsw-alias-label-primary)); }
 .dcpa-track .dcpa-orbit { --glow: 1; --at: 100%; margin-right: -24px; cursor: default; }
 .dcpa-orbit .dcpa-effort-fill::before { background-image: radial-gradient(ellipse at 25% 90%, #b691fc 0%, transparent 38%), linear-gradient(115deg, #260d56, #7746b4 40%, #2e125c 65%, #a067dd); }

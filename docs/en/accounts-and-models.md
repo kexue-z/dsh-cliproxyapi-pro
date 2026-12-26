@@ -2,7 +2,9 @@
 
 # Features in detail
 
-## Codex reasoning and speed (local development build)
+## CPA reasoning and Codex speed (local development build)
+
+For other synchronized CPA models with multiple DSH reasoning choices, open the sliders icon beside the composer. It offers only reasoning and reset, without Persistent, speed or endpoint controls. No management key is required.
 
 Select a synchronized CPA Codex model on OpenAI Responses. Open the composer bolt without changing speed. Use Tab, Enter or Space, and Escape to dismiss.
 
@@ -12,11 +14,11 @@ Select a synchronized CPA Codex model on OpenAI Responses. Open the composer bol
 - Standard adds no `service_tier`. Fast requests `priority`; Ultra Fast requests `ultrafast`. Higher speeds may use more credits. The badge shows the requested tier, not upstream acceptance. Reasoning effort is independent.
 - Expand **Endpoint** for **Use Codex backend**, off by default. Turn it on for `/backend-api/codex/responses` on the same CPA, off for `/v1/responses`. Both reuse CPA credentials and the reverse proxy prefix, never a direct ChatGPT login. Enter the root, `/v1`, or `/backend-api`.
 - Speed and endpoint persist per CPA account, service and model in this DSH profile, across sessions. Only subsequent chat requests change, not in-flight generations, titles or media jobs. Replacing the key, changing the address or deleting the account clears the choice. Other tabs and commands normally appear within three seconds.
-- `/cpa-refresh` reloads `/v1/models?client_version=pi`. Only models with explicit Codex capabilities have controls; paid tiers must be advertised. Ultra Fast also requires `X-CPA-VERSION` identifying the audited 8.1.36 build. Stock CPA normally reports this on management responses only; the plugin observes existing quota listings for the same endpoint (four hours in memory) without extra probes. No version means no third tier.
+- `/cpa-refresh` reloads `/v1/models?client_version=pi`. Only models with explicit Codex capabilities have a lightning button; paid tiers must be advertised. Ultra Fast also requires `X-CPA-VERSION` identifying the audited 8.1.36 build. Stock CPA normally reports this on management responses only; the plugin observes existing quota listings for the same endpoint (four hours in memory) without extra probes. No version means no third tier.
 
 ### ∞ Persistent mode
 
-Click **∞** beside the slider, or drag onto it, hold for 650 ms and release when prompted. Click again to restore the DSH level. `/persistent` toggles and accepts `on`, `off` or `status`. This is off by default, scoped to the current chat and selected CPA account/model, not a separate `/goal`. Re-enable after plugin reload. Speed and endpoint remain independent. **May consume substantially more credits.**
+Click **∞** beside the slider, or drag to it, hold for 650 ms and release when prompted. Moving farther right or vertically outside the panel still counts. Pull back onto the ordinary rail to cancel the hold. Click again to restore the DSH level. `/persistent` toggles and accepts `on`, `off` or `status`. This is off by default, scoped to the current chat and selected CPA account/model, not a separate `/goal`. Re-enable after plugin reload. Speed and endpoint remain independent. **May consume substantially more credits.**
 
 The Pi catalog must explicitly offer `persistent` with mode instructions and a turn budget. [CPA's Responses SDK protocol](https://github.com/router-for-me/CLIProxyAPI/blob/v8.1.36/docs/codex-persistent.md) carries the turn's tools, results and steering, with CPA providing time reminders. The 24-hour deadline guides the model; it is neither a runtime guarantee nor a spending cap. DSH retains approvals and cancellation. There is no automatic resubmission, scheduled wake-up or background polling after a final answer.
 

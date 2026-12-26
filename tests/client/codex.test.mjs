@@ -114,6 +114,35 @@ test("keyboard, reset and host rejection use the existing session selection, nev
   h.unmount();
 });
 
+test("a successful selection stays at the submitted level until DSH projects the new choice", async () => {
+  let saved;
+  const { h, slider, state, pointer } = effortHarness(async (p) => { saved = p; return { ok: true }; });
+  slider().onPointerDown(pointer(114));
+  slider().onPointerMove(pointer(214));
+  await slider().onPointerUp(pointer(214));
+  assert.equal(slider()["aria-valuetext"], "高");
+  h.flushEffects();
+  state.current = saved;
+  slider();
+  h.flushEffects();
+  assert.equal(slider()["aria-valuetext"], "高");
+  assert.equal(slider()["aria-disabled"], false);
+  h.unmount();
+  assert.equal(h.timers.size, 0);
+});
+
+test("a missing DSH projection times out and shows the actual level", async () => {
+  const { h, slider, render, key } = effortHarness(async () => ({ ok: true }));
+  await key("ArrowRight");
+  assert.equal(slider()["aria-valuetext"], "高");
+  h.flushEffects();
+  [...h.timers.values()].find((timer) => timer.ms === 2500).fn();
+  assert.equal(slider()["aria-valuetext"], "中等");
+  assert.equal(slider()["aria-disabled"], false);
+  assert.match(content(render()), /未能确认/);
+  h.unmount();
+});
+
 test("catalog change or a pending model switch prevents a stale effort submission", async () => {
   let count = 0;
   const { h, slider, state, pointer } = effortHarness(async () => { count++; });
@@ -171,17 +200,75 @@ test("Persistent click and hold are session-only, cancel cleanly and restore the
   hold();
   slider().onPointerCancel(event);
   assert.equal(h.timers.size, 0);
+  const outside = { ...event, clientX: 600, clientY: -75 };
   hold();
-  [...h.timers.values()].find((timer) => timer.ms === 650).fn();
+  slider().onPointerMove(outside);
+  assert.match(content(render()), /继续按住/);
+  slider().onPointerMove({ ...event, clientX: 280 });
+  assert.equal(h.timers.size, 0);
+  await slider().onPointerUp({ ...event, clientX: 280 });
+  assert.equal(writes.length, 0);
+  // A fast flick may skip every sample inside the button itself.
+  slider().onPointerDown({ ...event, clientX: 280 });
+  slider().onPointerMove(outside);
+  const timer = [...h.timers.values()].find((timer) => timer.ms === 650);
+  slider().onPointerMove({ ...outside, clientY: 140 });
+  assert.ok([...h.timers.values()].includes(timer));
+  timer.fn();
   assert.match(content(render()), /松开启用/);
-  await slider().onPointerUp(event);
+  await slider().onPointerUp(outside);
   assert.deepEqual(writes, [{ ...selection, sessionId: "chat-1", scope: "current", persistent: true }]);
   assert.equal(infinity()["aria-checked"], true);
   assert.equal(slider(), undefined);
   await infinity().onClick();
   assert.equal(slider()["aria-valuetext"], "高");
   assert.equal(writes.at(-1).persistent, false);
+  hold();
+  [...h.timers.values()].find((t) => t.ms === 650).fn();
+  // A small wobble to the edge on mouseup must use the same held threshold.
+  await slider().onPointerUp({ ...event, clientX: 300 });
+  assert.equal(infinity()["aria-checked"], true);
   h.unmount();
+});
+
+test("other synchronized CPA models have only their session's reasoning slider, even without a quota key", async () => {
+  for (const provider of ["team", "team-gemini", "team-messages", "team-responses"]) {
+    const model = "shared-name";
+    const account = { enabled: true, keyConfigured: false, routes: [provider], pickerModels: [{ id: model, route: provider }] };
+    const quotaStore = { getSnapshot: () => ({ data: { accounts: [account] } }) };
+    const reasoning = { efforts: [{ id: "low" }, { id: "high" }, { id: "persistent" }], defaultEffort: "low" };
+    const state = { current: { provider, model }, groups: [{ id: provider, models: [{ id: model, reasoning }] }] };
+    const directory = { getSnapshot: () => state };
+    const picker = { store: directory, select: async (pick) => { state.current = pick; return { ok: true }; } };
+    const badge = clientHarness();
+    const props = { quotaStore, directory, resolvePicker: () => picker, t: (k) => badge.zh[k] };
+    const entry = () => badge.rerender("CodexBadge", props);
+    const control = entry().props;
+    assert.equal(control.managed, true);
+    account.pickerModels[0].route = "another";
+    assert.ok(!entry()?.props.managed);
+    account.pickerModels[0].route = provider;
+    account.enabled = false;
+    assert.ok(!entry()?.props.managed);
+    const requests = [];
+    const h = clientHarness({ fetch: async (url, init) => {
+      requests.push(init.method ?? "GET");
+      return Response.json({ ok: true, codex: null });
+    } });
+    const render = () => h.rerender("CodexControl", control);
+    render(); h.flushEffects(); await flushClient();
+    assert.equal(nodes(render(), (n) => n.props?.role === "switch" || n.type === "details").length, 0);
+    assert.doesNotMatch(content(render()), /Persistent|加速|接口|∞/);
+    const rail = nodes(render(), (n) => n.props?.role === "slider")[0].props;
+    assert.equal(rail["aria-valuemax"], 1);
+    await rail.onKeyDown({ key: "End", preventDefault() {}, stopPropagation() {} });
+    assert.deepEqual({ ...state.current }, { provider, model, reasoningEffort: "high" });
+    assert.deepEqual(requests, provider.endsWith("-responses") ? ["GET"] : []);
+    reasoning.efforts = [{ id: "high" }];
+    reasoning.defaultEffort = "high";
+    assert.equal(render(), null);
+    h.unmount(); badge.unmount();
+  }
 });
 
 test("no controls on unrelated providers and no updates after unmount", async () => {

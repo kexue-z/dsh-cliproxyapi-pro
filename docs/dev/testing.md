@@ -20,7 +20,7 @@ Tests live under `tests/<area>/*.test.mjs`: `host`, `media`, `quota`, `updater`,
 
 ## Test layout
 
-`tests/host/codex.test.mjs` mounts the plugin with fake catalogs and fragmented SSE, including Persistent clock, session isolation, tool continuations and scoped effort updates; `tests/client/codex.test.mjs` exercises the generated lightning control, pointer cancellation, keyboard selection, stale catalogs and failed saves.
+`tests/host/codex.test.mjs` mounts the plugin with fake catalogs and fragmented SSE, including Persistent clock, session isolation, tool continuations and scoped effort updates; `tests/client/codex.test.mjs` exercises the generated controls, delayed session projections, overshoot, pointer cancellation, keyboard selection, other CPA protocols, stale catalogs and failed saves. `tests/client/hot-reload.test.mjs` checks Cordis dependency access for the composer and hero pickers.
 
 | Directory | Covers |
 |---|---|

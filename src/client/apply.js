@@ -157,7 +157,7 @@
       // in conversation.hero.options; it steps aside while the composer badge
       // of the same session is mounted (see createBadgePresence).
       if (typeof ctx.inject === "function") {
-        ctx.inject(["slots", "modelDirectories"], (scope) => {
+        ctx.inject(["slots", "modelDirectories", "sessions"], (scope) => {
           const models = scope.modelDirectories;
           // Never resolve the directory here: DSH caches this result per
           // session binding, so an early miss would hide the badge for good.

@@ -68,8 +68,8 @@ describe("quota client", () => {
       slots: { inject(_n, fn) { fn(); }, register(meta, render) { registrations.push({ meta, render }); return () => {}; } },
       inject(names, fn) {
         if (names.length === 1 && names[0] === "uiConversation") return;
-        assert.deepEqual([...names], ["slots", "modelDirectories"]);
-        fn({ slots: ctx.slots, modelDirectories: { directoryFor: (id) => { const store = directories.get(id); if (!store) throw new Error("no scope"); return { store }; } } });
+        assert.deepEqual([...names], ["slots", "modelDirectories", "sessions"]);
+        fn({ slots: ctx.slots, sessions: { subagentAddress: () => undefined }, modelDirectories: { directoryFor: (id) => { const store = directories.get(id); if (!store) throw new Error("no scope"); return { store }; } } });
       },
     };
     h.apply(ctx);
