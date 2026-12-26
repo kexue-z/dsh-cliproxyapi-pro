@@ -62,7 +62,7 @@ describe("quota refresh schedule (host)", () => {
     const m = mountPlugin({ state: STATE, fetchImpl: cpaFetch(calls), credentials: { [managementKeyRef("default")]: "mgmt-key" } });
     try {
       const listeners = m.listeners["llm/stream"] ?? [];
-      assert.equal(listeners.length, 2, "tool-name repair and the turn recorder");
+      assert.equal(listeners.length, 3, "repair, recorder and opt-in Codex transport");
       const record = listeners[1];
       const [status] = m.listeners["api-session/status"] ?? [];
       assert.equal(typeof status, "function");

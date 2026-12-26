@@ -21,6 +21,8 @@
 
 ## Management API contracts (v8 / v0)
 
+`apply/quota-service.js` observes `X-CPA-VERSION` on existing credential listings only. This in-memory build hint for Codex is keyed by the complete CPA root, expires after four hours and does not add management calls or change scheduling.
+
 CPA v8 serves the maintained `/v8/management` contract beside the deprecated, frozen `/v0/management` one, which upstream removes (announced for 2027-01-01 08:00 Beijing time); older CPA builds serve only v0. `MANAGEMENT_APIS` in `management.js` holds both route sets — v8 and v0 list credentials and run `api-call` through the same upstream handlers, so payloads are the same apart from fields v8 adds:
 
 | Use | v8 | v0 |

@@ -2,6 +2,17 @@
 
 # Features in detail
 
+## Codex speed and endpoint (local development build)
+
+Select a synchronized CPA Codex model on OpenAI Responses. With just Standard and Fast, click the lightning bolt to toggle and the arrow to open details. With three speeds the bolt opens the menu. Use Tab, Enter or Space, and Escape to dismiss. `/fast` and `/ultrafast` return to Standard when repeated. Use the button if another plugin owns the command name.
+
+- Standard adds no `service_tier`. Fast requests `priority`; Ultra Fast requests `ultrafast`. Higher speeds may use more credits. The badge shows the requested tier, not upstream acceptance. Reasoning effort is independent.
+- **Use Codex backend** defaults off. Turn it on for `/backend-api/codex/responses` on the same CPA, off for `/v1/responses`. Both reuse CPA credentials and the reverse proxy prefix, never a direct ChatGPT login. Enter the root, `/v1`, or `/backend-api`.
+- Choices persist per CPA account, service and model in this DSH profile, across sessions. Only subsequent chat requests change, not in-flight generations, titles or media jobs. Replacing the key, changing the address or deleting the account clears the choice. Other tabs and commands normally appear within three seconds.
+- `/cpa-refresh` reloads `/v1/models?client_version=pi`. Only models with explicit Codex capabilities have controls; paid tiers must be advertised. Ultra Fast also requires `X-CPA-VERSION` identifying the audited 8.1.36 build. Stock CPA normally reports this on management responses only; the plugin observes existing quota listings for the same endpoint (four hours in memory) without extra probes. No version means no third tier.
+
+Standard on the original endpoint stays native. Fast tiers or the backend opt-in use HTTP streaming with text, image input, function calls and results, a session cache key and reported usage. Failure or disconnect never falls back to another endpoint. Unlike Pi 1.5.3 this sends full history, without WebSocket continuation, per-turn effort updates preserving the cache, a persistent pause queue or a separate tokens-per-second display. A cache key does not guarantee a hit.
+
 ## Discovery and synchronization
 
 - The base URL can be local or remote; suffixes such as `/v1`, `/v1/chat/completions` and `/v1/messages` are stripped.

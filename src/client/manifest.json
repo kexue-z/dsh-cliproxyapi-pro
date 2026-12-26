@@ -57,6 +57,7 @@
   "quota/panel.js",
   "settings/page.js",
   "quota/badge.js",
+  "codex.js",
   "quota/sidebar.js",
   "quota/schedule.js",
   "media/chip.js",

@@ -15,7 +15,8 @@
 | Bundle patch | `cordis.patch.yml` — inserts row `dsh-cliproxyapi-pro` |
 | Display metadata | `locale/en.json`, `locale/zh.json` (`meta.title`, `meta.description`), `icon.svg` |
 | Agent tool | `generate_media` only, **off by default** (Generation tab switch); registered only while switched on and a generation model is offered (see the invariant below) |
-| Slash commands | `/cpa-status`, `/cpa-refresh`; only while the Generation master switch is on: `/cpa-image` (image generation; accepts image attachments), `/cpa-video` (video generation; images = first frame / references / pinned first-last frames), `/cpa-video-edit`, `/cpa-video-extend`, `/cpa-video-status` |
+| Slash commands | `/fast`, `/ultrafast` (when names are available), `/cpa-status`, `/cpa-refresh`; only while the Generation master switch is on: `/cpa-image` (image generation; accepts image attachments), `/cpa-video` (video generation; images = first frame / references / pinned first-last frames), `/cpa-video-edit`, `/cpa-video-extend`, `/cpa-video-status` |
+| Codex HTTP routes | `GET /api/dsh-cliproxyapi/codex`, `POST /api/dsh-cliproxyapi/codex/save` |
 | Account HTTP routes | `/api/dsh-cliproxyapi/{status,refresh,save,accounts/add,accounts/remove,accounts/test}` |
 | Update HTTP routes | `/api/dsh-cliproxyapi/updates/{status,check,save,download}` |
 | Tests (`node:test`) | `tests/<area>/*.test.mjs` (host, media, quota, updater, client); shared fixtures in `tests/helpers/` |
@@ -38,6 +39,8 @@ The Host entry `lib/index.js` only re-exports; behavior lives in these modules (
 | `lib/host/model-names.js` | Id tokenization: line words, versions, variants, `modelLine()`, `matchKeys()` for online matching |
 | `lib/host/recommend.js` | `analyzeModels()` (lines, families, staleness, line scores), `planRecommendations()` / `recommendModels()` (flagships, `FLAGSHIP_RATIO`, one own model per channel via `modelChannel()`), `selectionSuggestions()` |
 | `lib/host/model-info.js` | Online model info: models.dev / OpenRouter parsing, compact `model-info.json` cache, `createModelInfo()` service, `withOnlineLimits()` |
+| `lib/host/codex.js` | Match the current synchronized Responses route, scope saved choices and gate tiers with catalog and build evidence. `codexChoices` is optional in v2 account records, not accepted through generic account updates. |
+| `lib/host/codex-stream.js` | Opt-in Responses POST and SSE conversion inside `llm/stream`, registered after repair and quota. DSH 0.3.0-rc.4 exposes a pi-ai header waterfall but no payload hook. Standard on v1 delegates, auxiliary requests always delegate. Never retry a failed POST. |
 | `lib/host/routes.js` | `nativeProtocol()`, overrides, `buildPiAiRoutes()`, `managedRouteKeys()` |
 | `lib/host/runtime.js` | `CpaRuntime`: discover → build → diff-write → follow default model |
 | `lib/host/controller.js` | `createCpaController()`, `serializeSettings()`, `sanitizePromptRoutes()`, `repairToolNameRoutes()` |

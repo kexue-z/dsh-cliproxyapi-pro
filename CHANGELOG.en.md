@@ -4,6 +4,10 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Local build: Codex lightning control, speed commands and optional CPA Codex backend, saved per account and model. The original endpoint and Standard remain the defaults.
+
 ## 1.15.0 — 2026-12-23
 
 ### Changed

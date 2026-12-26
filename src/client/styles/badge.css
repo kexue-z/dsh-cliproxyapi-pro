@@ -34,6 +34,18 @@
 .dcpa-q-bars[data-level="low"] i:nth-child(1) { background: var(--dsw-alias-state-warn-primary); opacity: 1; }
 .dcpa-q-bars[data-level="empty"] i { background: var(--dsw-alias-state-error-primary); }
 
+.dcpa-codex .dcpa-q-badge[data-active="true"] { color: var(--dsw-alias-state-warn-primary); }
+.dcpa-codex .dcpa-codex-more { padding: 0 3px; }
+.dcpa-codex .dcpa-codex-pop { width: 290px; }
+.dcpa-codex-pop .dcpa-q-badge { width: 100%; height: 32px; padding: 0 9px; justify-content: space-between; color: inherit; }
+.dcpa-codex-pop .dcpa-q-badge[aria-pressed="true"] { background: var(--dsw-alias-bg-layer-2); font-weight: 600; }
+.dcpa-codex-pop .dcpa-q-pop-sub { overflow-wrap: anywhere; }
+.dcpa-codex-route { margin-top: 6px; }
+.dcpa-codex-route span { display: flex; padding: 2px; width: 24px; border-radius: 16px; background: var(--dsw-alias-label-tertiary); }
+.dcpa-codex-route span::after { content: ""; width: 13px; height: 13px; border-radius: 50%; background: var(--dsw-alias-bg-layer-1); }
+.dcpa-codex-route[aria-checked="true"] span { justify-content: flex-end; background: var(--dsw-alias-state-success-primary); }
+.dcpa-codex button:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: -2px; }
+
 /* ---- Composer peek: the DSH menu surface ---- */
 .dcpa-q-pop {
   position: fixed;

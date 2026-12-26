@@ -12,6 +12,8 @@
     // Document-relative API paths (compatible with <base href="./"> in DSH Web/Desktop)
     const API = {
       status: "api/dsh-cliproxyapi/status",
+      codex: "api/dsh-cliproxyapi/codex",
+      codexSave: "api/dsh-cliproxyapi/codex/save",
       refresh: "api/dsh-cliproxyapi/refresh",
       save: "api/dsh-cliproxyapi/save",
       addAccount: "api/dsh-cliproxyapi/accounts/add",

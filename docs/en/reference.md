@@ -6,6 +6,8 @@ Apart from the generation tool `generate_media` (off by default, see [Images and
 
 ### Slash commands
 
+- `/fast`, `/ultrafast` — toggle the [requested speed](accounts-and-models.md) for this CPA account and model. Repeat to reset. Higher speeds may use more credits.
+
 - `/cpa-status` — show every account's status (including how many image / video models were recognized).
 - `/cpa-refresh` — refresh every account now, including a catalog probe of disabled ones.
 - `/cpa-image [-m model] [--aspect ratio] [-n 1-4] prompt` — generate images; with attached images, edit them. See [Generating images](media.md#generating-images-cpa-image).
@@ -21,6 +23,8 @@ Used by the settings panel. Requires the DSH Web session's authentication; POST 
 
 | Method | Path | Body | Meaning |
 |---|---|---|---|
+| GET | `/api/dsh-cliproxyapi/codex?provider=&model=` | — | `{ ok, codex }`: account, model, tiers, endpoint choice and `scope`, or `codex: null` if unavailable |
+| POST | `/api/dsh-cliproxyapi/codex/save` | `{ provider, model, scope, tier?, backend? }` | Save `standard`, `priority` or `ultrafast` and the backend switch. Unsupported or stale selections return 400 |
 | GET | `/api/dsh-cliproxyapi/status` | — | `{ ok, global, accounts[] }`. `global` includes `onlineModelInfo`, `sidebarQuota` and the online-info status `modelInfo` (`state`: `off` / `idle` / `loading` / `ready` / `partial` / `error`, plus each source's model count, download time and error); every account includes `recommendedModels`, `recommendations[]` with reasons (`id`, `line`, `family`, `released?`, `source`: `online` / `catalog` / `name`) and `suggestions` about the saved selection (`upgrades[]`, `missing[]`, `retired[]`). Never starts an online-info download |
 | POST | `/api/dsh-cliproxyapi/refresh` | `{ accountId? }` | Refresh one or all accounts |
 | POST | `/api/dsh-cliproxyapi/save` | `{ accountId?, …account fields, apiKey?, clearApiKey?, refreshIntervalSeconds?, probeTimeoutMs?, onlineModelInfo?, sidebarQuota?, quotaRefreshMinutes? }` | Save an account (the first by default); a body with only global fields saves just the globals. Account fields include the boolean `sanitizePrompt` and the string `sanitizePromptReplacement` (prompt sanitizing and its replacement text, see [Features in detail](accounts-and-models.md#prompt-sanitizing-compatibility)), and the boolean `repairToolNames` (tool name repair, off by default, see [Features in detail](accounts-and-models.md#tool-name-repair-compatibility)). Changing `onlineModelInfo` starts (or stops using) online model info at once and re-syncs every account; `sidebarQuota` only controls the sidebar quota entry; `quotaRefreshMinutes` is the timed quota refresh interval (minutes, `0` off or 30–1440, invalid values read as 180) |

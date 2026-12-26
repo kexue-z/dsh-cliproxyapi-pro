@@ -20,6 +20,8 @@ Tests live under `tests/<area>/*.test.mjs`: `host`, `media`, `quota`, `updater`,
 
 ## Test layout
 
+`tests/host/codex.test.mjs` mounts the plugin with fake catalogs and fragmented SSE; `tests/client/codex.test.mjs` exercises the generated lightning control and failed saves.
+
 | Directory | Covers |
 |---|---|
 | `tests/host/` | Config/state units, multi-account controller (`harness()` in `tests/helpers/host-harness.mjs`), connection tests, media catalog/routes, image/video jobs, video edit, agent tool and consent, interpretation, recommendations and online model info, DSH-version compatibility fakes (`dsh-0-3-compat.test.mjs`: sanitizer context renaming, `subagents.rootOf()`, Host admission) (activation fakes in `tests/helpers/host-mount.mjs`, `host-catalog.mjs`, `host-consent.mjs`; recorded catalogs in `tests/helpers/fixtures/` via `model-fixtures.mjs`) |

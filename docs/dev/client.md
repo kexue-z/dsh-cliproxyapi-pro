@@ -95,6 +95,7 @@ To change the client: edit `src/client/**`, run `npm run build:client`, then `np
 | `quota/helpers.js`, `quota/store.js`, `quota/panel.js`, `quota/badge.js`, `quota/sidebar.js`, `quota/schedule.js` | `summarizeModelQuota()`, `quotaCooldownLeft()`, `createQuotaStore()`, `QuotaPanel`, `QuotaBadge`, `SidebarQuota`, `SidebarQuotaSwitch`, `saveSidebarQuota()`, `QuotaIntervalRow` |
 | `core/presence.js` | Composer/hero presence, `useDirectory()`, clock hooks |
 | `core/peek.js` | `useAnchoredPeek()`, `placePeek()`, `useDismissPeek()`: peek placement inside a transformed containing block and dismissal |
+| `codex.js` | `CodexBadge` in `conversation.input.right` and `conversation.hero.options` (order 9995); `CodexControl` keyed by route and model. Reads the Host only, polls while visible and adopts successful saves without mutating drafts. |
 | `media/chip.js` | `MediaChip` |
 | `media/confirmation-dock.js` | `MediaConfirmationDock` |
 | `chat/tool-id.js`, `chat/tool-row.js` | `toolRunId()`, `mediaConversationDefinition`, `MediaToolRow` / `MediaCommandRow` |

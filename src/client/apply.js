@@ -190,6 +190,11 @@
             );
           badgeEntry("conversation.input.right", `${NS}:quota`, "composer");
           badgeEntry("conversation.hero.options", `${NS}:quota-hero`, "hero");
+          for (const [name, placement] of [["conversation.input.right", "composer"], ["conversation.hero.options", "hero"]]) {
+            scope.slots.inject(name, () => registerListEntry(scope.slots, {
+              name, id: `${NS}:codex-${placement}`, order: 9995, locale: NS, label: () => t("codexSpeed"), inject: injectDirectory,
+            }, (props) => h(CodexBadge, { ...props, placement, t })));
+          }
         });
       }
 
