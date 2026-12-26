@@ -57,6 +57,18 @@
 .dcpa-codex-route span { display: flex; padding: 2px; width: 24px; border-radius: 16px; background: var(--dsw-alias-label-tertiary); }
 .dcpa-codex-route span::after { content: ""; width: 13px; height: 13px; border-radius: 50%; background: var(--dsw-alias-bg-layer-1); }
 .dcpa-codex-route[aria-checked="true"] span { justify-content: flex-end; background: var(--dsw-alias-state-success-primary); }
+.dcpa-codex-transport { clear: both; display: grid; gap: 4px; margin: 6px 0 4px; }
+.dcpa-codex-transport-label { color: var(--dsw-alias-label-primary); font-weight: 500; }
+.dcpa-codex-transport-select { box-sizing: border-box; width: 100%; height: 30px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-sm, 8px); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; }
+.dcpa-codex-transport-select:disabled { cursor: default; opacity: .6; }
+.dcpa-codex-transport-hint { margin: 0 0 6px; font-size: 11px; line-height: 16px; }
+.dcpa-codex-last { clear: both; margin: 4px 0 8px; padding: 6px 8px; border-radius: var(--dsw-radius-sm, 8px); background: var(--dsw-alias-bg-layer-2); }
+.dcpa-codex-last-title { margin-bottom: 4px; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
+.dcpa-codex-last-items { display: flex; flex-wrap: wrap; gap: 4px; }
+.dcpa-codex-chip { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 6px; font-size: 11px; line-height: 16px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); }
+.dcpa-codex-chip[data-kind="protocol"] { color: var(--dsw-alias-label-primary); font-weight: 600; }
+.dcpa-codex-chip[data-kind="mismatch"], .dcpa-codex-chip[data-kind="fallback"] { color: var(--dsw-alias-state-warn-primary); }
+.dcpa-codex-chip[data-kind="recovered"] { color: var(--dsw-alias-state-success-primary); }
 .dcpa-codex :focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: -2px; }
 
 .dcpa-track { display: flex; align-items: center; gap: 7px; }

@@ -6,9 +6,22 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ## Unreleased
 
+- Recover from a catalog 401 when desktop credentials load late. Recheck the local ref only and never retry a rejected key.
+- Keep incremental requests across effort changes when DSH injects memory or runtime context. Mirror the current effort at the top level for upstreams that report it. Show sent input item counts and separate requested and reported tiers and efforts, with a warning for tier mismatches.
+
+- Use a valid Codex catalog default when neither the session nor the route selects an effort. Avoid unintended `none` requests and forward output ceilings on both CPA endpoints. Last request details now include reported service tier and reasoning tokens when available.
+- Add an optional Pi extension sharing the DSH catalog parser. Both clients reject catalog redirects. The Pi extension is enabled separately.
+
+- Fix the extra Default stop for adaptive Claude by using the CPA catalog default when DSH has none. Extended windows no longer lose reasoning levels or image support supplied by the plain listing.
+
+- Automatic discovery uses the larger `max_context_window` from the same enriched record for unprefixed GPT models owned by OpenAI or Codex with explicit Codex capabilities. For example, a 272K or 500K default with an 872K maximum yields 872K in both Settings and routes. Actual capacity depends on the upstream service. Manual overrides take priority.
+- Anthropic-owned Claude models also use a larger maximum from the same enriched record. When the CPA default equals the ceiling (e.g. 272K), Settings separately shows a larger exact-match online specification (e.g. 1M) if online information is enabled. Routes retain the CPA value unless manually overridden. For unknown or disabled models, check channel availability and aliases in CPA.
+
 - Local build: fixed reasoning levels reverting on release. Persistent now tolerates dragging beyond the panel. Other CPA models get a reasoning-only slider when the DSH session offers multiple levels.
 - Local build: CPA-native Persistent via ∞ or `/persistent`, without a goal loop or automatic resubmission. Added history-aware effort updates.
 - Local build: the Codex bolt opens a session reasoning slider, speed control and optional CPA Codex backend. Supports keyboard navigation, reduced motion and speed commands. Speed and endpoint persist per account and model; defaults remain Standard and the original endpoint.
+- Local build: verified CPA Codex Responses chats (including Standard speed) default to `auto` transport, preferring WebSocket with safe incremental continuation and falling back to same-endpoint SSE on unsupported handshakes or safely recoverable network failures; auth rejection, rate limits, unknown send outcome and started output are never replayed automatically. Explicit `previous_response_not_found` or an expired connection with no output yet allows one full-input recovery after rebuilding. Adds the four-mode transport selector (independent of endpoint and speed, with per-session connection and continuation state), the in-memory `lastTransport` diagnostic and the **Last request route** view in the bolt panel; reasoning prefixes are kept only with effort updates and complete same-session history, with no guarantee of cache hits or lower cost.
+- Local build: context windows resolve as manual override > CPA enriched catalog > same-id plain catalog fill (context, output, image input and reasoning) > online fill (window/output only) > 262144 fallback. Plain catalogs only fill missing fields and never override explicit limits; Settings shows the active source and larger catalog ceilings for reference without blindly applying them, explains Pi footer reservations and unsynced private overrides, and documents per-model **Edit Parameters** override and reset-to-automatic steps.
 
 ## 1.15.0 — 2026-12-23
 

@@ -20,6 +20,12 @@ Tests live under `tests/<area>/*.test.mjs`: `host`, `media`, `quota`, `updater`,
 
 ## Test layout
 
+`tests/host/catalog-sync.test.mjs` runs the same changing synthetic CPA catalog through the Pi companion and DSH controller. Verify shrinking windows, removed efforts, active-session changes, no-op refreshes and idle-only cleanup. The Pi artifact is built independently with `node scripts/build-pi-sync.mjs <new-directory>`. Import its `index.js` from the staged directory before archiving it.
+
+`tests/host/unit.test.mjs` covers delayed credential readiness, cancellation and the no-retry rule for rejected keys.
+
+`tests/host/codex-ws.test.mjs` mounts the real stream waterfall against `tests/helpers/codex-loopback.mjs` (ephemeral IPv4 loopback, synthetic credentials and catalogs). Check handshake/frame counts, ten-turn deltas, changes of effort with memory and runtime context injected around the prompt, effective vs reported fields and actual frame item counts, disconnect and cancellation, not just a successful finish. This proves the plugin-to-CPA hop only, not upstream cache hits. `tests/host/codex-choice.test.mjs` checks scope and serialized preferences. `tests/host/recommend-controller.test.mjs` compares actual route limits with their source after refresh; `tests/client/context-source.test.mjs` checks their labels, ceilings and override reset.
+
 `tests/host/codex.test.mjs` mounts the plugin with fake catalogs and fragmented SSE, including Persistent clock, session isolation, tool continuations and scoped effort updates; `tests/client/codex.test.mjs` exercises the generated controls, delayed session projections, overshoot, pointer cancellation, keyboard selection, other CPA protocols, stale catalogs and failed saves. `tests/client/hot-reload.test.mjs` checks Cordis dependency access for the composer and hero pickers.
 
 | Directory | Covers |

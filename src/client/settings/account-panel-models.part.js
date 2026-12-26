@@ -133,6 +133,7 @@
                     reasoningLevels: Array.isArray(discovered.reasoningLevels) ? discovered.reasoningLevels : [],
                     ...(modelOverrides[m.id] ?? {}),
                   };
+                  const ceilingNote = contextCeilingNote(discovered, t);
                   return h(
                     "div",
                     {
@@ -203,7 +204,10 @@
                           ? h(
                               "span",
                               { className: "dcpa-badge" },
-                              `${t("contextWindowTag")} ${formatTokens(m.contextWindow)}`
+                              `${t("contextWindowTag")} ${formatTokens(m.contextWindow)}`,
+                              discovered.referenceContextWindow > m.contextWindow
+                                ? ` · ${t("onlineWindowLabel")} ${formatTokens(discovered.referenceContextWindow)}`
+                                : null
                             )
                           : null,
                         checked
@@ -245,11 +249,10 @@
                               }),
                               h(
                                 "p",
-                                { className: "dcpa-hint" },
-                                `${t("discoveredValue")}: ${formatTokens(m.discovered?.contextWindow)}${
-                                  m.discovered?.onlineLimits?.includes?.("contextWindow") ? t("onlineLimitsNote") : ""
-                                }`
-                              )
+                                { className: "dcpa-hint dcpa-limit-source", "data-source": limitSourceOf(discovered, "contextWindow", "contextSource") ?? undefined },
+                                limitProvenanceHint(discovered, "contextWindow", "contextSource", modelOverrides[m.id]?.contextWindow !== undefined, t)
+                              ),
+                              ceilingNote ? h("p", { className: "dcpa-hint dcpa-context-ceiling" }, ceilingNote) : null
                             ),
                             h(
                               "div",
@@ -269,10 +272,8 @@
                               }),
                               h(
                                 "p",
-                                { className: "dcpa-hint" },
-                                `${t("discoveredValue")}: ${formatTokens(m.discovered?.maxTokens)}${
-                                  m.discovered?.onlineLimits?.includes?.("maxTokens") ? t("onlineLimitsNote") : ""
-                                }`
+                                { className: "dcpa-hint dcpa-limit-source", "data-source": limitSourceOf(discovered, "maxTokens", "outputSource") ?? undefined },
+                                limitProvenanceHint(discovered, "maxTokens", "outputSource", modelOverrides[m.id]?.maxTokens !== undefined, t)
                               )
                             )
                           ),
@@ -543,4 +544,43 @@
             )
           : null
       );
+    }
+
+    const LIMIT_SOURCES = ["catalog", "listing", "online", "default"];
+    const LIMIT_SOURCE_KEYS = {
+      catalog: "limitSourceCatalog", listing: "limitSourceListing",
+      online: "limitSourceOnline", default: "limitSourceDefault",
+    };
+
+    // Explicit per-field source wins; legacy `onlineLimits` only proves online.
+    // Absent or unknown sources are left unlabelled rather than guessed.
+    function limitSourceOf(discovered, field, sourceKey) {
+      const source = discovered?.[sourceKey];
+      if (typeof source === "string" && LIMIT_SOURCES.includes(source)) return source;
+      if (Array.isArray(discovered?.onlineLimits) && discovered.onlineLimits.includes(field)) return "online";
+      return null;
+    }
+
+    function limitProvenanceHint(discovered, field, sourceKey, overridden, t) {
+      const source = limitSourceOf(discovered, field, sourceKey);
+      const value = field === "contextWindow" ? discovered?.contextWindow : discovered?.maxTokens;
+      const parts = [`${t("discoveredValue")}: ${formatTokens(value)}`];
+      if (source) parts.push(`${t("limitSourceLabel")}: ${t(LIMIT_SOURCE_KEYS[source])}`);
+      if (overridden) parts.push(t("manualLimitNote"));
+      return parts.join(" · ");
+    }
+
+    // Preserve the smaller CPA default when the route uses extended context.
+    function contextCeilingNote(discovered, t) {
+      if (discovered?.catalogDefaultWindow > 0 && discovered.catalogDefaultWindow < discovered.contextWindow) {
+        return t("extendedWindowNote").replace("{value}", formatTokens(discovered.catalogDefaultWindow));
+      }
+      if (discovered?.referenceContextWindow > discovered.contextWindow) {
+        return t("onlineWindowNote").replace("{value}", formatTokens(discovered.referenceContextWindow));
+      }
+      const max = discovered?.maxContextWindow;
+      const probed = discovered?.contextWindow;
+      if (typeof max !== "number" || !Number.isFinite(max) || max <= 0) return null;
+      if (typeof probed !== "number" || !Number.isFinite(probed) || max <= probed) return null;
+      return t("contextCeilingNote").replace("{value}", formatTokens(max));
     }

@@ -10,6 +10,55 @@ import { normalizeCpaRoot, discoveryCandidates, parseCatalog, filterModels, sort
 import { fakeCpa } from "../helpers/host-catalog.mjs";
 
 describe("dsh-cliproxyapi unit tests", () => {
+  it("recovers an unauthenticated startup catalog only when the local credential becomes ready", async () => {
+    const timers = [];
+    let key, requests = 0, lookups = 0, enabled = true;
+    const runtime = new CpaRuntime({
+      settings: { mutate: async () => {} },
+      config: () => resolveConfig({ enabled, baseURL: "http://example.test", selectedModels: [] }),
+      resolveApiKey: async () => { lookups++; return key; },
+      readExistingPiAiRoute: () => undefined,
+      readDefaultModel: () => undefined,
+      setTimeout: (fn) => { timers.push(fn); },
+      fetch: async (url, init) => {
+        if (url.includes("client_version=pi")) requests++;
+        if (init.headers.Authorization !== "Bearer synthetic") return new Response(null, { status: 401 });
+        return Response.json({ models: [{ slug: "test-model" }] });
+      },
+    });
+    await runtime.refresh();
+    assert.equal(runtime.status().state, "error");
+    assert.equal(timers.length, 1);
+    await timers.shift()();
+    assert.equal(requests, 1, "rechecking a missing ref must not contact CPA");
+    key = "synthetic";
+    await timers.shift()();
+    assert.equal(requests, 2);
+    assert.equal(runtime.status().state, "connected");
+    assert.equal(timers.length, 0);
+    key = "rejected";
+    await runtime.refresh();
+    assert.equal(timers.length, 0, "a rejected credential is never retried");
+    key = undefined;
+    await runtime.refresh();
+    await timers.shift()();
+    await timers.shift()();
+    assert.equal(timers.length, 0);
+    assert.equal(requests, 4);
+    await runtime.refresh();
+    enabled = false;
+    await runtime.refresh();
+    const before = lookups;
+    await timers.shift()();
+    assert.equal(lookups, before);
+    enabled = true;
+    await runtime.refresh();
+    runtime.dispose();
+    key = "synthetic";
+    await timers.shift()();
+    assert.equal(requests, 6);
+  });
+
   it("normalizes CLIProxyAPI root URLs properly", () => {
     assert.equal(normalizeCpaRoot("http://127.0.0.1:8317/v1"), "http://127.0.0.1:8317");
     assert.equal(normalizeCpaRoot("203.0.113.10:8317/v1/messages"), "http://203.0.113.10:8317");

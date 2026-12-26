@@ -64,10 +64,10 @@ test("CPA address forms preserve the reverse proxy path", () => {
   }
 });
 
-test("standard is native, Fast snapshots one request; account, model and purpose stay isolated", async (t) => {
+test("Fast snapshots one request; account, model and purpose stay isolated", async (t) => {
   const { view, stream, mock, native, save, host } = await mount(t);
   assert.equal((await view()).tier, "standard");
-  assert.equal(stream(), native);
+  assert.equal((await save({ transport: "sse" })).code, 200);
   for (const other of ["gpt-no-tier", "grok", "decisions"]) assert.equal(await view({ model: other }), null);
   assert.equal((await save({ tier: "future" })).code, 400);
   assert.equal((await save({ scope: "stale", tier: "priority" })).code, 400);
@@ -75,12 +75,13 @@ test("standard is native, Fast snapshots one request; account, model and purpose
   const invocation = { agent: { options: { provider: "other" }, model: { current: () => selection } } };
   assert.equal(command.handler(invocation).kind, "success");
   const request = stream();
-  assert.equal(stream({ model: "another" }), native);
-  assert.equal(stream({ provider: "b-responses" }), native);
+  assert.equal((await view({ model: "another" })).tier, "standard");
+  assert.equal((await view({ provider: "b-responses" })).tier, "standard");
+  assert.equal(stream({ model: "gpt-no-tier" }), native);
   assert.equal(stream({ provider: "unmanaged-responses" }), native);
   assert.equal(stream({ purpose: "title" }), native);
   assert.equal(command.handler(invocation).kind, "success");
-  assert.equal(stream(), native);
+  assert.equal((await view()).tier, "standard");
   const chunks = await Array.fromAsync(request);
   assert.equal(chunks.at(-1).reason.kind, "stop");
   assert.equal(chunks[1].text, "你好");
@@ -89,7 +90,7 @@ test("standard is native, Fast snapshots one request; account, model and purpose
   assert.equal(mock.calls[0].body.reasoning.effort, "high");
   assert.equal(mock.calls[0].auth, "Bearer demo-a");
   const b = await view({ provider: "b-responses" });
-  await save({ ...b, backend: true });
+  await save({ ...b, backend: true, transport: "sse" });
   await Array.fromAsync(stream({ provider: b.provider }));
   assert.equal(mock.calls[1].auth, "Bearer demo-b");
   assert.equal(mock.calls[1].url, "https://b.test/prefix/backend-api/codex/responses");
@@ -98,7 +99,7 @@ test("standard is native, Fast snapshots one request; account, model and purpose
 
 test("backend: images, tool deltas and output, context, usage, cache key and independent effort", async (t) => {
   const { stream, save, mock } = await mount(t);
-  await save({ tier: "ultrafast", backend: true });
+  await save({ tier: "ultrafast", backend: true, transport: "sse" });
   const item = { type: "function_call", call_id: "call_1", name: "lookup", arguments: "" };
   mock.reply = () => sse({ type: "response.output_item.added", item },
     { type: "response.function_call_arguments.delta", delta: "{}" },
@@ -130,7 +131,7 @@ test("backend: images, tool deltas and output, context, usage, cache key and ind
 
 test("restart restores saved choices only for verified capabilities; missing version and refresh fail closed", async (t) => {
   const first = await mount(t);
-  await first.save({ tier: "ultrafast", backend: true });
+  await first.save({ tier: "ultrafast", backend: true, transport: "sse" });
   const persisted = readFileSync(join(first.host.stateDir, "state.json"), "utf8");
   assert.ok(!persisted.includes("demo-a"));
   first.close();
@@ -185,14 +186,16 @@ test("Persistent uses CPA SDK clock and replays tools without changing speed or 
   await refresh();
   assert.equal((await view({ sessionId })).supportsPersistent, true);
   assert.equal((await view({ sessionId })).persistent, false);
-  for (const patch of [{}, { sessionId: "../" }, { sessionId, scope: "old" }, { sessionId, tier: "priority" }]) {
+  await save({ transport: "sse" });
+  for (const patch of [{}, { sessionId: "../" }, { sessionId, scope: "old" }, { sessionId, tier: "priority" }, { sessionId, transport: "auto" }]) {
     assert.equal((await save({ persistent: true, ...patch })).code, 400);
   }
   assert.equal((await save({ sessionId, persistent: true })).body.codex.persistent, true);
   assert.ok(!readFileSync(join(host.stateDir, "state.json"), "utf8").includes("persistent"));
-  for (const other of [{ sessionId: "child" }, { provider: "b-responses" }, { model: "another" }, { purpose: "title" }, { sessionId: undefined }]) {
-    assert.equal(stream(other), native);
+  for (const other of [{ sessionId: "child" }, { sessionId, provider: "b-responses" }, { sessionId, model: "another" }, {}]) {
+    assert.ok(!(await view(other)).persistent);
   }
+  assert.equal(stream({ purpose: "title" }), native);
   const messages = [user("check")];
   const opts = { system: "verbatim", messages, tools: [{ name: "clock", parameters: { type: "object" } }] };
   mock.reply = () => sse({ type: "response.completed", response: { output: [
@@ -238,14 +241,14 @@ test("Persistent uses CPA SDK clock and replays tools without changing speed or 
 });
 
 test("a listed mode without the catalog budget cannot activate; loss of support clears it", async (t) => {
-  const { mock, view, save, refresh, stream, native } = await mount(t);
+  const { mock, view, save, refresh } = await mount(t);
   const patch = { sessionId: "s", persistent: true };
   mock.capabilities = modeCatalog;
   await refresh();
   assert.equal((await save(patch)).code, 200);
   mock.capabilities = { ...modeCatalog, model_messages: { persistent_instructions: "partial" } };
   await refresh();
-  assert.equal(stream(), native);
+  assert.equal((await view(patch)).persistent, false);
   assert.equal((await save(patch)).code, 400);
   mock.capabilities = modeCatalog;
   await refresh();
@@ -256,7 +259,7 @@ test("Pi-style effort updates preserve the first turn only for known histories f
   const { mock, refresh, save, stream } = await mount(t);
   mock.capabilities = modeCatalog;
   await refresh();
-  await save({ backend: true });
+  await save({ backend: true, transport: "sse" });
   const messages = [user("one")];
   async function turn(reasoningEffort) {
     const chunks = await Array.fromAsync(stream({ messages, reasoningEffort }));
@@ -279,6 +282,23 @@ test("Pi-style effort updates preserve the first turn only for known histories f
   assert.equal((await turn("high")).reasoning.effort, "high");
 });
 
+test("an unset Codex effort never invents off, and an advertised off sends none", async (t) => {
+  const { mock, view, save, refresh, stream } = await mount(t);
+  await save({ transport: "sse" });
+  for (const default_reasoning_level of [undefined, "medium", "persistent"]) {
+    mock.capabilities = { default_reasoning_level, supported_reasoning_levels: ["low", "high"] };
+    await refresh();
+    assert.equal((await view()).defaultEffort, undefined);
+    await Array.fromAsync(stream({ reasoningEffort: undefined }));
+    assert.equal(mock.calls.at(-1).body.reasoning, undefined);
+  }
+  mock.capabilities = { supported_reasoning_levels: ["none", "low", "high"], default_reasoning_level: "high" };
+  await refresh();
+  assert.equal((await view()).defaultEffort, undefined);
+  await Array.fromAsync(stream({ reasoningEffort: "off" }));
+  assert.equal(mock.calls.at(-1).body.reasoning.effort, "none");
+});
+
 test("failed persistence leaves previous choice intact", () => {
   const original = structuredClone(state);
   const view = { ...selection, accountId: "a", scope: "x", tiers: ["priority"], tier: "standard", backend: false };
@@ -288,7 +308,7 @@ test("failed persistence leaves previous choice intact", () => {
 
 test("cancellation, HTTP error and broken SSE never retry or reveal response bodies", async (t) => {
   const { mock, save, stream } = await mount(t);
-  await save({ backend: true });
+  await save({ backend: true, transport: "sse" });
   mock.reply = () => new Response("private upstream detail", { status: 429 });
   const error = (await Array.fromAsync(stream())).at(-1);
   assert.equal(error.reason.failure.status, 429);

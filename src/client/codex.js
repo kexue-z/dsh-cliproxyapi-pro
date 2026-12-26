@@ -9,14 +9,15 @@
       const status = useQuota(current ? quotaStore : null);
       if (!current) return null;
       const { provider, model } = current;
-      const managed = status.data?.accounts?.some((a) => a.enabled && a.routes?.includes(provider) &&
-        a.pickerModels?.some((m) => m.route === provider && m.id === model));
-      if (!managed && !provider.endsWith("-responses")) return null;
-      return h(CodexControl, { key: JSON.stringify([sessionId, provider, model]), t, sessionId, provider, model, store, resolvePicker, managed });
+      const account = status.data?.accounts?.find((a) => a.enabled && a.routes?.includes(provider));
+      const matched = account?.pickerModels?.find((m) => m.route === provider && m.id === model);
+      if (!matched && !provider.endsWith("-responses")) return null;
+      return h(CodexControl, { key: JSON.stringify([sessionId, provider, model]), t, sessionId, provider, model, store, resolvePicker,
+        managed: Boolean(matched), catalogDefault: matched?.defaultEffort });
     }
 
     // Use the session's actual catalog and selection, not a second provider preference.
-    function effortState(store, provider, model, t) {
+    function effortState(store, provider, model, t, catalogDefault) {
       const state = store?.getSnapshot?.();
       const current = state?.current;
       if (!current || current.provider !== provider || current.model !== model || state.routable === false) return null;
@@ -24,16 +25,18 @@
       const reasoning = entry?.reasoning;
       if (!reasoning?.efforts?.length) return null;
       const levels = reasoning.efforts.filter((item) => item.id !== "persistent");
-      if (reasoning.defaultEffort === undefined) levels.unshift({ id: undefined, name: t("codexDefault") });
-      const selected = current.reasoningEffort ?? reasoning.defaultEffort;
+      const fallback = levels.find((item) => item.id === catalogDefault)?.id;
+      const defaultEffort = reasoning.defaultEffort ?? fallback;
+      if (defaultEffort === undefined) levels.unshift({ id: undefined, name: t("codexDefault") });
+      const selected = current.reasoningEffort ?? defaultEffort;
       const index = levels.findIndex((item) => item.id === selected);
-      const reset = levels.findIndex((item) => item.id === reasoning.defaultEffort);
-      return { levels, index, reset, pending: Boolean(state.pending), selected };
+      const reset = levels.findIndex((item) => item.id === defaultEffort);
+      return { levels, index, reset, pending: Boolean(state.pending), selected, resetValue: reasoning.defaultEffort };
     }
 
     // Pointer motion is a local preview. Only a release (or one keyboard step)
     // submits a complete selection to the same controller used by /model.
-    function useCodexEffort({ store, resolvePicker, provider, model, t, open, data, busy, save }) {
+    function useCodexEffort({ store, resolvePicker, provider, model, t, open, data, busy, save, catalogDefault }) {
       const [hold, setHold] = useState("");
       const persistent = data?.persistent === true;
       const [preview, setPreview] = useState(null);
@@ -44,10 +47,11 @@
         alive.current = true;
         return () => { alive.current = false; };
       }, []);
-      const info = effortState(store, provider, model, t);
+      const readEffort = () => effortState(store, provider, model, t, data?.defaultEffort ?? catalogDefault);
+      const info = readEffort();
       const levels = info?.levels ?? [];
       const last = levels.length - 1;
-      const signature = JSON.stringify([data?.scope, data?.supportsPersistent, persistent, busy, info?.selected, info?.pending, levels.map((item) => item.id)]);
+      const signature = JSON.stringify([data?.scope, data?.supportsPersistent, persistent, busy, info?.selected, info?.reset, info?.pending, levels.map((item) => item.id)]);
       useEffect(() => {
         setPreview(null);
         setHold("");
@@ -72,9 +76,10 @@
       const index = Math.round(position);
       const level = levels[index];
       const label = REASONING_LEVELS.includes(level?.id) ? t(`codexLevel_${level.id}`) : level?.name ?? info?.selected ?? t("codexUnavailable");
-      const commit = async (next) => {
+      const commit = async (next, reset = false) => {
         if (locked || writing.current || next === info.index || !levels[next]) return;
-        const fresh = effortState(store, provider, model, t);
+        const fresh = readEffort();
+        if (reset && fresh?.reset !== next) return;
         if (!fresh || fresh.pending || fresh.selected !== info.selected || !fresh.levels[next] || fresh.levels[next].id !== levels[next].id) return;
         writing.current = true;
         setTarget({ index: next, id: levels[next].id });
@@ -82,13 +87,14 @@
         try {
           const picker = resolvePicker();
           if (picker?.store !== store) throw new Error();
-          const id = levels[next].id;
+          // The catalog locates the default stop; reset still delegates to DSH, not a pinned effort.
+          const id = reset ? fresh.resetValue : levels[next].id;
           const result = await picker.select({ provider, model, ...(id === undefined ? {} : { reasoningEffort: id }) });
           if (!result?.ok) throw new Error();
           if (alive.current) {
-            const current = effortState(store, provider, model, t);
+            const current = readEffort();
             setTarget(current && current.selected === info.selected
-              ? { index: next, id, previous: info.selected, acknowledged: true } : null);
+              ? { index: next, id: levels[next].id, previous: info.selected, acknowledged: true } : null);
           }
         } catch {
           if (alive.current) { setError(true); setTarget(null); }
@@ -167,10 +173,84 @@
         levels.map((item, i) => h("span", { key: i, style: { left: `${100 * i / last}%` } })),
         h("b"))) : null;
       return { label: persistent || hold ? t("codexPersistent") : label, rail, error, hold, selecting: target !== null || info?.pending,
-        reset: () => commit(info?.reset), canReset: !locked && info.reset >= 0 && info.index !== info.reset };
+        reset: () => commit(info?.reset, true), canReset: !locked && info.reset >= 0 && info.index !== info.reset };
     }
 
-    function CodexControl({ t, sessionId, provider, model, store, resolvePicker, managed }) {
+    const CODEX_TRANSPORTS = ["auto", "websocket", "websocket-cached", "sse"];
+    const CODEX_TRANSPORT_LABELS = {
+      auto: "codexTransportAuto", websocket: "codexTransportWebsocket",
+      "websocket-cached": "codexTransportWebsocketCached", sse: "codexTransportSse",
+    };
+    const CODEX_TRANSPORT_HINTS = {
+      auto: "codexTransportHintAuto", websocket: "codexTransportHintWebsocket",
+      "websocket-cached": "codexTransportHintWebsocketCached", sse: "codexTransportHintSse",
+    };
+    const CODEX_FALLBACK_LABELS = {
+      unsupported: "codexFallbackUnsupported", network: "codexFallbackNetwork",
+      timeout: "codexFallbackTimeout", unavailable: "codexFallbackUnavailable",
+    };
+
+    function codexTransportOf(data) {
+      return CODEX_TRANSPORTS.includes(data?.transport) ? data.transport : "auto";
+    }
+
+    // Read only allowlisted diagnostic fields; never echo raw/unknown values.
+    function codexLastTransportSummary(last, t) {
+      if (!last || typeof last !== "object" || (last.protocol !== "websocket" && last.protocol !== "sse")) return null;
+      const retries = Number.isInteger(last.retries) && last.retries > 0 ? last.retries : 0;
+      const fallback = typeof last.fallback === "string" && Object.hasOwn(CODEX_FALLBACK_LABELS, last.fallback) ? last.fallback : null;
+      const reused = last.reused === true;
+      const incremental = last.incremental === true;
+      const requested = ["priority", "ultrafast"].includes(last.requestedTier);
+      const reported = ["default", "standard", "auto", "priority", "ultrafast", "flex", "scale"].includes(last.reportedTier);
+      const effort = (key, value) => ["none", "minimal", "low", "medium", "high", "xhigh", "max"].includes(value)
+        ? t(key).replace("{effort}", value) : null;
+      return {
+        protocol: last.protocol === "websocket" ? t("codexProtocolWebsocket") : t("codexProtocolSse"),
+        protocolKind: last.protocol,
+        reused: reused ? t("codexLinkReused") : t("codexLinkNew"), reusedValue: reused,
+        incremental: incremental ? t("codexLinkIncremental") : t("codexLinkFull"), incrementalValue: incremental,
+        retries: t("codexRetries").replace("{n}", String(retries)), retriesValue: retries,
+        fallback: fallback ? t(CODEX_FALLBACK_LABELS[fallback]) : null, fallbackKind: fallback,
+        recovered: last.recovered === true ? t("codexRecovered") : null,
+        items: Number.isSafeInteger(last.sentItems) && last.sentItems >= 0 &&
+          Number.isSafeInteger(last.totalItems) && last.totalItems >= last.sentItems
+          ? t("codexInputItems").replace("{sent}", String(last.sentItems)).replace("{total}", String(last.totalItems)) : null,
+        requestedEffort: effort("codexRequestedEffort", last.requestedEffort),
+        reportedEffort: effort("codexReportedEffort", last.reportedEffort),
+        requestedTier: requested ? t("codexRequestedTier").replace("{tier}", last.requestedTier) : null,
+        mismatch: requested && reported && last.requestedTier !== last.reportedTier ? t("codexTierMismatch") : null,
+        tier: reported
+          ? t("codexReportedTier").replace("{tier}", last.reportedTier) : null,
+        reasoning: Number.isSafeInteger(last.reasoningTokens) && last.reasoningTokens >= 0
+          ? t("codexReasoningTokens").replace("{n}", String(last.reasoningTokens)) : null,
+      };
+    }
+
+    function codexLastTransportNode(last, t) {
+      const summary = codexLastTransportSummary(last, t);
+      return h("div", { className: "dcpa-codex-last" },
+        h("div", { className: "dcpa-codex-last-title" }, t("codexLastTransport")),
+        summary ? h("div", { className: "dcpa-codex-last-items" },
+          h("span", { className: "dcpa-codex-chip", "data-kind": "protocol", "data-protocol": summary.protocolKind }, summary.protocol),
+          h("span", { className: "dcpa-codex-chip", "data-kind": "reused", "data-value": summary.reusedValue }, summary.reused),
+          h("span", { className: "dcpa-codex-chip", "data-kind": "incremental", "data-value": summary.incrementalValue }, summary.incremental),
+          h("span", { className: "dcpa-codex-chip", "data-kind": "retries", "data-value": summary.retriesValue }, summary.retries),
+          summary.fallback ? h("span", { className: "dcpa-codex-chip", "data-kind": "fallback", "data-value": summary.fallbackKind }, summary.fallback) : null,
+          summary.recovered ? h("span", { className: "dcpa-codex-chip", "data-kind": "recovered" }, summary.recovered) : null,
+          summary.items ? h("span", { className: "dcpa-codex-chip", "data-kind": "items" }, summary.items) : null,
+          summary.requestedTier ? h("span", { className: "dcpa-codex-chip", "data-kind": "requested-tier" }, summary.requestedTier) : null,
+          summary.tier ? h("span", { className: "dcpa-codex-chip", "data-kind": "tier" }, summary.tier) : null,
+          summary.mismatch ? h("span", { className: "dcpa-codex-chip", "data-kind": "mismatch" }, summary.mismatch) : null,
+          summary.requestedEffort ? h("span", { className: "dcpa-codex-chip", "data-kind": "requested-effort" }, summary.requestedEffort) : null,
+          summary.reportedEffort ? h("span", { className: "dcpa-codex-chip", "data-kind": "reported-effort" }, summary.reportedEffort) : null,
+          summary.requestedEffort && summary.reportedEffort && last.requestedEffort !== last.reportedEffort
+            ? h("span", { className: "dcpa-codex-chip", "data-kind": "mismatch" }, t("codexEffortMismatch")) : null,
+          summary.reasoning ? h("span", { className: "dcpa-codex-chip", "data-kind": "reasoning" }, summary.reasoning) : null)
+          : h("div", { className: "dcpa-q-pop-sub" }, t("codexLastNone")));
+    }
+
+    function CodexControl({ t, sessionId, provider, model, store, resolvePicker, managed, catalogDefault }) {
       const responses = provider.endsWith("-responses");
       const [data, setData] = useState(null);
       const [open, setOpen] = useState(false);
@@ -196,7 +276,11 @@
           const result = await response.json();
           if (controller.signal.aborted) return;
           if (!response.ok || !result.ok) throw new Error();
-          setData(result.codex ?? { effortOnly: true });
+          setData((prev) => {
+            const next = result.codex ?? { effortOnly: true };
+            return patch && next.lastTransport === undefined && prev?.lastTransport !== undefined
+              ? { ...next, lastTransport: prev.lastTransport } : next;
+          });
           if (patch) setFailed(false);
         } catch {
           if (controller.signal.aborted) return;
@@ -224,7 +308,7 @@
         };
       }, [load, responses]);
       const save = (change) => load({ scope: data.scope, ...change });
-      const effort = useCodexEffort({ store, resolvePicker, provider, model, t, open, data, busy, save });
+      const effort = useCodexEffort({ store, resolvePicker, provider, model, t, open, data, busy, save, catalogDefault });
       const [chooseSpeed, setChooseSpeed] = useState(false);
       const ordinary = !responses || data?.effortOnly === true;
       if (responses && !data) return null;
@@ -234,6 +318,7 @@
       const labels = { standard: t("codexStandard"), priority: t("codexFast"), ultrafast: t("codexUltra") };
       const active = !ordinary && data.tier !== "standard";
       const title = ordinary ? `${t("codexEffort")} · ${effort.label} · ${model}` : `${t("codexSpeed")} · ${labels[data.tier]} · ${effort.label} · ${data.displayName} · ${model}\n${t("codexScope")} ${t("codexCost")}`;
+      const transport = codexTransportOf(data);
       const toggle = () => {
         if (!open) {
           if (responses) void load();
@@ -280,6 +365,16 @@
             h("summary", null, t("codexRoute"), h("code", null, data.backend ? "/backend-api/codex/responses" : "/v1/responses")),
             h("button", { type: "button", className: "dcpa-q-badge dcpa-codex-route", role: "switch", "aria-checked": data.backend,
               disabled: busy, onClick: () => save({ backend: !data.backend }) }, t("codexBackend"), h("span", { "aria-hidden": true })),
+            h("label", { className: "dcpa-codex-transport" },
+              h("span", { className: "dcpa-codex-transport-label" }, t("codexTransport")),
+              h("select", { className: "dcpa-codex-transport-select", "aria-label": t("codexTransport"), value: transport, disabled: busy,
+                onChange: (event) => {
+                  const next = (event.target ?? event.currentTarget)?.value;
+                  if (CODEX_TRANSPORTS.includes(next) && next !== transport) return save({ transport: next });
+                } },
+                CODEX_TRANSPORTS.map((value) => h("option", { key: value, value }, t(CODEX_TRANSPORT_LABELS[value]))))),
+            h("div", { className: "dcpa-q-pop-sub dcpa-codex-transport-hint" }, t(CODEX_TRANSPORT_HINTS[transport])),
+            codexLastTransportNode(data.lastTransport, t),
             h("div", { className: "dcpa-q-pop-sub" }, `${data.displayName} · ${t("codexScope")}`)),
           failed || effort.error ? h("p", { className: "dcpa-q-pop-text", "data-tone": "error", role: "alert" }, t("codexFailed")) : null) : null);
     }
